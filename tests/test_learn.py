@@ -129,3 +129,15 @@ def test_retention_reaches_the_script_prompt(monkeypatch, tmp_path):
     text = script.load_learnings()
     assert "Retention on YouTube (5 Shorts" in text and "A slow setup that loses people" in text
     assert "Watched by format" in text and "Hooks that kept the most viewers past 3s" in text
+
+
+def test_zero_watch_percent_is_unknown(monkeypatch, tmp_path):
+    """YouTube reports 0% watched before a Short has real data; the scripts must not learn 'nobody watches'."""
+    monkeypatch.setattr(learn.config, "DATA_DIR", tmp_path)
+    for i in range(5):
+        m = short(tmp_path, f"z{i}", views=100 * (i + 1), fmt="dialogue", hook=f"hook {i}")
+        m["analytics"].update({"avg_view_percentage": 0, "hold_3s": None})
+        (tmp_path / "shorts" / m["id"] / "meta.json").write_text(json.dumps(m))
+    perf = learn.performance(pipeline.list_shorts())
+    assert perf["retention"]["posts"] == 0
+    assert "viewers watch a median 0%" not in script.load_learnings()

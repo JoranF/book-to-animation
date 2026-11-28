@@ -83,6 +83,12 @@ def _num(v: Any) -> float | None:
     return float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
+def _watched(m: dict[str, Any]) -> float | None:
+    """Average % watched. 0 is what YouTube reports before a Short has real watch data, so it counts as unknown."""
+    v = _num((m.get("analytics") or {}).get("avg_view_percentage"))
+    return v if v else None
+
+
 def _short_file(meta: dict[str, Any], name: str) -> Any:
     try:
         return json.loads((config.DATA_DIR / "shorts" / str(meta.get("id")) / name).read_text())
@@ -159,7 +165,7 @@ def performance(shorts: list[dict[str, Any]]) -> dict[str, Any]:
 
     pick = lambda m: {"id": m["id"], "hook": m.get("hook"), "title": m.get("title"), "views": int(views(m)),
                       "engagement": eng(m), "format": m.get("format"), "seconds": m.get("duration_seconds"),
-                      "watched": _num(m["analytics"].get("avg_view_percentage")), "hold_3s": _num(m["analytics"].get("hold_3s"))}
+                      "watched": _watched(m), "hold_3s": _num(m["analytics"].get("hold_3s"))}
     ranked = sorted(rows, key=views, reverse=True)
     return {
         "posts": len(rows), "median_views": int(typical),
@@ -177,10 +183,10 @@ def performance(shorts: list[dict[str, Any]]) -> dict[str, Any]:
 
 def retention(rows: list[dict[str, Any]]) -> dict[str, Any]:
     """Watch % and hook hold per creative choice, and where viewers leave, for Shorts with YouTube data."""
-    have = [m for m in rows if _num(m["analytics"].get("avg_view_percentage")) is not None]
+    have = [m for m in rows if _watched(m) is not None]
     if not have:
         return {"posts": 0}
-    watched = lambda m: _num(m["analytics"].get("avg_view_percentage"))
+    watched = _watched
 
     def group(key):
         out: dict[str, list[dict[str, Any]]] = {}
