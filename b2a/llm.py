@@ -32,7 +32,11 @@ def ask(system: str, messages: list[dict[str, Any]], max_tokens: int = 16000,
         # If the model declines, the API retries on its recommended fallback.
         kwargs.update(betas=["server-side-fallback-2026-07-01"], fallbacks="default")
     try:
-        reply = anthropic.Anthropic().beta.messages.create(**kwargs)
+        # Always stream: the SDK refuses a non-streaming request whose max_tokens could
+        # take over 10 minutes (the 32k staging step), and streaming keeps long answers
+        # from timing out. get_final_message() gives the same object as create().
+        with anthropic.Anthropic().beta.messages.stream(**kwargs) as stream:
+            reply = stream.get_final_message()
     except anthropic.AuthenticationError as exc:
         raise RuntimeError("ANTHROPIC_API_KEY is missing or not valid") from exc
     except anthropic.RateLimitError as exc:
