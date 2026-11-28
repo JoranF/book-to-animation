@@ -1,6 +1,8 @@
 """Background music.
 
-Two sources:
+Three sources:
+- ElevenLabs Music (with ELEVENLABS_API_KEY): instrumental tracks from the same mood prompts, made once and kept
+  in the same library, so it only costs credits until every mood has MUSIC_PER_MOOD tracks.
 - ACE-Step 1.5 (open music model, runs on our own GPU server, see musicgen/):
   instrumental tracks in a late-90s console style, one prompt per mood. Tracks
   are kept in a library (DATA_DIR/music/<mood>/) and reused, so the GPU only
@@ -11,6 +13,7 @@ Two sources:
 from __future__ import annotations
 
 import json
+import os
 import random
 import time
 import wave
@@ -40,10 +43,28 @@ def default_mood(seed: int) -> str:
     return list(MOODS)[seed % len(MOODS)]
 
 
+def backend() -> str:
+    """'elevenlabs', 'acestep' or 'chiptune'. auto: ElevenLabs when its key is set, else ACE-Step when its URL is."""
+    choice = config.MUSIC_BACKEND
+    has_eleven = bool(os.environ.get("ELEVENLABS_API_KEY"))
+    if choice == "chiptune":
+        return "chiptune"
+    if choice == "elevenlabs":
+        return "elevenlabs" if has_eleven else "chiptune"
+    if choice == "acestep":
+        return "acestep" if config.ACESTEP_URL else "chiptune"
+    if has_eleven:
+        return "elevenlabs"
+    return "acestep" if config.ACESTEP_URL else "chiptune"
+
+
+def enabled() -> bool:
+    """A generated library (ElevenLabs or ACE-Step) is in use, not the chiptune."""
+    return backend() != "chiptune"
+
+
 def acestep_enabled() -> bool:
-    if config.MUSIC_BACKEND == "chiptune":
-        return False
-    return bool(config.ACESTEP_URL)
+    return backend() == "acestep"
 
 
 def library_dir(mood: str) -> Path:
@@ -72,7 +93,42 @@ def _data(reply: requests.Response) -> object:
     return body.get("data")
 
 
+ELEVEN_MUSIC_URL = "https://api.elevenlabs.io/v1/music"
+
+
+def _save(dest: Path, audio: bytes, meta: dict) -> Path:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".part")
+    tmp.write_bytes(audio)
+    tmp.replace(dest)
+    dest.with_suffix(".json").write_text(json.dumps(meta, indent=2))
+    return dest
+
+
+def generate_elevenlabs(mood: str, seconds: float, dest: Path, seed: int = 0) -> Path:
+    """One instrumental track from ElevenLabs Music, saved as mp3."""
+    words, bpm, key = MOODS[mood]
+    prompt = f"{STYLE.format(mood=words)}, {bpm} BPM, {key}"
+    length = round(min(max(seconds, 10), 180))
+    reply = requests.post(ELEVEN_MUSIC_URL, headers={"xi-api-key": os.environ["ELEVENLABS_API_KEY"]},
+                          params={"output_format": "mp3_44100_128"}, timeout=config.ACESTEP_TIMEOUT,
+                          json={"prompt": prompt, "music_length_ms": length * 1000,
+                                "model_id": os.environ.get("ELEVENLABS_MUSIC_MODEL", "music_v1"),
+                                "force_instrumental": True})
+    if reply.status_code >= 400:
+        raise RuntimeError(f"ElevenLabs music failed ({reply.status_code}): {reply.text[:300]}")
+    return _save(dest, reply.content, {"source": "elevenlabs", "mood": mood, "prompt": prompt, "bpm": bpm,
+                                       "key": key, "seconds": length})
+
+
 def generate(mood: str, seconds: float, dest: Path, seed: int = 0) -> Path:
+    """One instrumental track from the active backend (ElevenLabs or ACE-Step), saved as mp3."""
+    if backend() == "elevenlabs":
+        return generate_elevenlabs(mood, seconds, dest, seed)
+    return generate_acestep(mood, seconds, dest, seed)
+
+
+def generate_acestep(mood: str, seconds: float, dest: Path, seed: int = 0) -> Path:
     """Ask the ACE-Step API for one instrumental track and save it as mp3."""
     words, bpm, key = MOODS[mood]
     task = _data(requests.post(f"{config.ACESTEP_URL}/release_task", headers=_headers(), timeout=60, json={

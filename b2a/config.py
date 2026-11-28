@@ -91,10 +91,11 @@ SFX_BACKEND = os.environ.get("SFX_BACKEND", "sfxr")
 MUSIC_DUCK = float(os.environ.get("MUSIC_DUCK", "4"))
 
 # --- music ---------------------------------------------------------------
-# auto: ACE-Step when ACESTEP_URL is set (own GPU service, see musicgen/), else
+# auto: ElevenLabs Music when ELEVENLABS_API_KEY is set, else ACE-Step when ACESTEP_URL is set (own GPU service,
+# see musicgen/), else
 # the chiptune composed in code. Generated tracks are kept in a library per
 # mood and reused, so the GPU only works until the library is full.
-MUSIC_BACKEND = os.environ.get("MUSIC_BACKEND", "auto")  # auto | acestep | chiptune
+MUSIC_BACKEND = os.environ.get("MUSIC_BACKEND", "auto")  # auto | elevenlabs | acestep | chiptune
 ACESTEP_URL = os.environ.get("ACESTEP_URL", "").rstrip("/")
 ACESTEP_API_KEY = os.environ.get("ACESTEP_API_KEY", "")
 ACESTEP_TIMEOUT = float(os.environ.get("ACESTEP_TIMEOUT", "900"))   # seconds per track

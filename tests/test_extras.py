@@ -152,6 +152,7 @@ class FakeAceStep:
 
 
 def _use_acestep(monkeypatch, tmp_path, fake):
+    monkeypatch.delenv("ELEVENLABS_API_KEY", raising=False)
     monkeypatch.setattr(config, "DATA_DIR", tmp_path)
     monkeypatch.setattr(config, "ACESTEP_URL", "http://acestep:8001")
     monkeypatch.setattr(config, "ACESTEP_API_KEY", "k")
@@ -307,3 +308,45 @@ def test_no_loose_blocks_on_stage():
     phones = [p for p in st["props"] if p["type"] == "smartphone"]
     assert phones[0]["z"] == 0.0 and phones[1]["z"] == 0.66
     assert st["props"][-1]["pos"][2] == 1.6                          # windows stay on the wall
+
+
+class _ElevenReply:
+    status_code = 200
+    content = b"ID3fake-mp3"
+    text = ""
+
+
+def test_elevenlabs_music_wins_in_auto_and_fills_the_library(tmp_path, monkeypatch):
+    sent = []
+
+    def post(url, headers=None, params=None, json=None, timeout=None):
+        sent.append((url, headers, json))
+        return _ElevenReply()
+
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
+    monkeypatch.setattr(config, "MUSIC_BACKEND", "auto")
+    monkeypatch.setattr(config, "ACESTEP_URL", "http://acestep:8001")
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "MUSIC_PER_MOOD", 1)
+    monkeypatch.setattr(music.requests, "post", post)
+    assert music.backend() == "elevenlabs" and not music.acestep_enabled()
+    track, info = visuals.make_music(tmp_path, 40, "a", "warm")
+    assert info["source"] == "elevenlabs" and track.read_bytes() == b"ID3fake-mp3"
+    url, headers, body = sent[0]
+    assert url.endswith("/v1/music") and headers["xi-api-key"] == "k"
+    assert body["force_instrumental"] is True and body["music_length_ms"] == 60000 and "warm" in body["prompt"]
+    visuals.make_music(tmp_path, 40, "b", "warm")              # library full: no new credits spent
+    assert len(sent) == 1
+
+
+def test_elevenlabs_music_failure_falls_back_to_chiptune(tmp_path, monkeypatch):
+    class Bad(_ElevenReply):
+        status_code = 401
+        text = "invalid key"
+
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
+    monkeypatch.setattr(config, "MUSIC_BACKEND", "auto")
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(music.requests, "post", lambda *a, **k: Bad())
+    track, info = visuals.make_music(tmp_path, 5, "a", "warm")
+    assert info["source"] == "chiptune" and track.exists()

@@ -26,7 +26,7 @@ def main() -> None:
     trend = sub.add_parser("trends", help="research what works in the niche now (run weekly)")
     trend.add_argument("--book", default="courage-to-be-disliked")
     sub.add_parser("sfx", help="make the retro sound effect library")
-    tracks = sub.add_parser("music", help="fill the ACE-Step music library (needs ACESTEP_URL)")
+    tracks = sub.add_parser("music", help="fill the music library (ElevenLabs or ACE-Step)")
     tracks.add_argument("--mood", action="append", choices=list(music.MOODS))
     lib = sub.add_parser("assets", help="the asset library: list, rebuild, reset, preview")
     lib.add_argument("action", choices=["list", "rebuild", "unmark", "reset", "preview", "new"])
@@ -90,8 +90,8 @@ def main() -> None:
         for path in sfx.build_library():
             print(path)
     elif args.cmd == "music":
-        if not music.acestep_enabled():
-            parser.error("set ACESTEP_URL to the ACE-Step service first")
+        if not music.enabled():
+            parser.error("set ELEVENLABS_API_KEY (or ACESTEP_URL) first")
         for path in music.fill_library(args.mood):
             print(path)
     elif args.cmd == "clarity":
