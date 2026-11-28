@@ -117,8 +117,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 def scanlines(dest: Path) -> Path:
     """Transparent PNG with dark horizontal lines, laid over the picture."""
     if not dest.exists():
+        alpha = ("if(lt(mod(Y,6),2),55,if(lt(mod(Y,6),3),22,0))" if config.REMASTER
+                 else "if(lt(mod(Y,6),2),95,if(lt(mod(Y,6),3),40,0))")
         ffmpeg("-f", "lavfi", "-i", f"color=black:s={W}x{H},format=rgba,"
-               "geq=r=0:g=0:b=0:a='if(lt(mod(Y,6),2),95,if(lt(mod(Y,6),3),40,0))'",
+               f"geq=r=0:g=0:b=0:a='{alpha}'",
                "-frames:v", "1", str(dest))
     return dest
 
@@ -127,12 +129,19 @@ def crt_filter() -> str:
     """Old game on an old TV: chunky pixels, colour bleed, scanlines, glow.
 
     The picture stays flat: no barrel/lens warping, so edges and text stay straight.
-    The remaster style keeps the full effect; its pixels are half the final
-    size (the render size) instead of a third, so the extra detail stays visible.
+    The remaster style gets a lighter dose (finer pixels, softer scanlines and
+    colour bleed), so the extra detail stays visible.
     """
-    div = 2 if config.REMASTER else 3
+    if config.REMASTER:   # a softer dose: finer pixels, lighter scanlines and colour bleed
+        return (
+            f"[0:v]scale={W // 2}:{H // 2}:flags=bicubic,scale={W}:{H}:flags=neighbor,"
+            "eq=saturation=1.15:contrast=1.04:brightness=0.01,"
+            "rgbashift=rh=-2:bh=2,gblur=sigma=0.6[px];"
+            "[px][1:v]overlay=0:0,noise=alls=4:allf=t,"
+            "vignette=angle=PI/6[crt]"
+        )
     return (
-        f"[0:v]scale={W // div}:{H // div}:flags=bicubic,scale={W}:{H}:flags=neighbor,"
+        f"[0:v]scale={W // 3}:{H // 3}:flags=bicubic,scale={W}:{H}:flags=neighbor,"
         "eq=saturation=1.2:contrast=1.06:brightness=0.02,"
         "rgbashift=rh=-3:bh=3,gblur=sigma=0.8[px];"
         "[px][1:v]overlay=0:0,noise=alls=7:allf=t,"

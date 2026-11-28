@@ -157,7 +157,7 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
 
 - Joran: animaties te low-poly, liever meer detail, een beetje als een handheld-
   remaster van een klassieke 3D-game (alleen de algemene stijl, eigen personages).
-- Nieuw: `ART_STYLE=remaster` (standaard): afgeronde vormen, meer polygonen,
+- Nieuw: `ART_STYLE=remaster` (standaard): meer polygonen,
   geschilderde materialen met randlicht, zachte schaduwen + anti-aliasing +
   denoiser, gedetailleerde gezichten en kleding, aangeklede sets en props,
   540x960 renderen en een lichter CRT-filter. `ART_STYLE=classic` = oude look.
@@ -167,3 +167,8 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
 - Feedback Joran: CRT-effect houden → volle CRT terug (pixels op rendermaat).
   Personages liepen in de laatste clips door props of uit de set: props maken nu
   plaats voor personages en personages blijven binnen kamer/eiland.
+- Feedback Joran (ronde 2): "a bit less crt", "i do like the blocky polygon look",
+  "a bit more details but polygon look so more polygons", "use fable for the models".
+  → Geen gladde vormen meer: flat-shaded, blokken met smalle chamfer, ~1,5x zoveel
+  zijden, facet-bollen. CRT lichter. `ASSET_MODEL` standaard Fable 5.2 (~4x Sonnet
+  per token, ~$0,20 per nieuw asset). Rendertijd nu ~1,3-1,4x classic.

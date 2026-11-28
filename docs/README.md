@@ -38,8 +38,9 @@ https://github.com/JoranF/stream-clipper/tree/main/docs
   geanimeerde YouTube Shorts / TikToks, later ook long form, zo veel mogelijk
   automatisch, om met YouTube geld te verdienen.
 - **Stijl:** sinds 28-11-2026 de "remaster"-stijl: gestileerd 3D zoals een
-  handheld-remaster van een oude 3D-game (rondere modellen, meer detail, geschilderde
-  kleuren, zacht licht), met een licht CRT-filter. Daarvoor late-jaren-90 low-poly;
+  handheld-remaster van een oude 3D-game (meer polygonen en detail maar zichtbaar
+  hoekig, geschilderde kleuren, zacht licht), met een lichter CRT-filter. Nieuwe
+  assets ontwerpt Fable 5.2. Daarvoor late-jaren-90 low-poly;
   die kan terug met `ART_STYLE=classic`. Alleen eigen personages, geen bestaande
   game-IP. Zie [stijl-remaster.md](stijl-remaster.md).
 - **Taal van de video's:** Engels.

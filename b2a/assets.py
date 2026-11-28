@@ -339,10 +339,10 @@ def check_recipe(kind: str, recipe: Any) -> dict[str, Any]:
 # --- making assets with Claude ----------------------------------------------
 
 DESIGN_SYSTEM = """You are the 3D modeller of an animated YouTube Shorts \
-channel in a handheld-remaster game style: stylised and toy-like, rounded \
-and soft (boxes get bevelled edges, balls and tubes render smooth), with \
-hand-painted looking colours and small details that make things feel \
-crafted (trims, handles, rims, knobs, seams, a second tone). Everything you \
+channel in a detailed polygon game style: stylised and toy-like, with \
+visible flat-shaded polygons (boxes get chamfered edges, balls and tubes \
+show their facets), hand-painted looking colours and small details that \
+make things feel crafted (trims, handles, rims, knobs, seams, a second tone). Everything you \
 make is original. You build one asset as JSON from simple shapes; it is saved and \
 reused in every later episode, so make it clear, readable from a distance \
 and in the same style as the rest of the world.
@@ -360,8 +360,8 @@ PART: {"shape": "box"|"tube"|"ball"|"head"|"ring"|"plane", "color": "#rrggbb", \
 "rot": [x, y, z] degrees, "sides": 3-12 and "top": 0-2 (tube only: number of \
 sides, top radius ratio; top 0 is a cone), "glow": 0-4 (glowing screens, \
 lights, magic), "moves": true (only the parts the motion should move)}
-"ball" is a smooth sphere (squash it with size for pebbles, cushions, \
-leaves), "head" a very smooth one, "ring" a torus \
+"ball" is a faceted sphere (squash it with size for pebbles, cushions, \
+leaves), "head" the same, "ring" a torus \
 lying flat (rotate 90 on x to stand it up), "plane" a flat square.
 
 %s

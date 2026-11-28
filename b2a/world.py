@@ -161,32 +161,23 @@ def joint(name: str, loc=(0, 0, 0), parent=None):
     return obj
 
 
-def _rounded_box(size) -> Any:
-    """A box with softly bevelled edges, built at its real size (scale 1), so
-    the bevel is even on every side."""
+def _chamfered_box(size) -> Any:
+    """A box with its edges cut off at an angle (one flat bevel), built at its
+    real size (scale 1) so the cut is even. Still flat shaded: every face shows."""
     w, d, h = (max(abs(v), 1e-4) for v in size)
     mesh = bpy.data.meshes.new("box")
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
     for v in bm.verts:
         v.co = Vector((v.co.x * w, v.co.y * d, v.co.z * h))
-    bevel = min(w, d, h) * 0.22
-    bevel = min(bevel, 0.05)
+    bevel = min(min(w, d, h) * 0.18, 0.035)
     if bevel > 0.004:
-        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=2, profile=0.5, affect="EDGES")
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, profile=0.5, affect="EDGES")
     bm.to_mesh(mesh)
     bm.free()
     obj = bpy.data.objects.new("box", mesh)
     bpy.context.scene.collection.objects.link(obj)
-    mesh.shade_smooth()
-    mesh.set_sharp_from_angle(angle=math.radians(50))
     return obj
-
-
-def _smooth(obj, angle: float | None = None) -> None:
-    obj.data.shade_smooth()
-    if angle is not None:
-        obj.data.set_sharp_from_angle(angle=math.radians(angle))
 
 
 def shape(kind: str, color: str, size=(1, 1, 1), loc=(0, 0, 0), rot=(0, 0, 0), parent=None,
@@ -194,36 +185,26 @@ def shape(kind: str, color: str, size=(1, 1, 1), loc=(0, 0, 0), rot=(0, 0, 0), p
           tiles: float = 1.0):
     """One part. Sizes are full width, depth and height.
 
-    In the remaster style the same parts come out rounder: bevelled boxes,
-    tubes with more sides and smooth spheres. A tube with 4 sides or fewer
-    keeps its corners (pyramids, roofs, flames)."""
+    Everything is flat shaded, so the polygons show. The remaster style uses
+    more of them than classic: chamfered boxes, 8-sided tubes, 80-face balls.
+    A tube with 4 sides or fewer keeps its shape (pyramids, roofs, flames)."""
     obj = None
+    big = REMASTER and max(abs(v) for v in size) > 3   # hills, the sun: a few more faces
     if REMASTER and kind == "box":
-        obj = _rounded_box(size)
+        obj = _chamfered_box(size)
     elif kind == "box":
         bpy.ops.mesh.primitive_cube_add(size=1)
     elif kind == "tube":      # cylinder or cone, `top` is the top radius ratio
-        n = max(12, sides * 2) if REMASTER and sides > 4 else sides
+        n = max(8, round(sides * 1.5)) if REMASTER and sides > 4 else sides
         bpy.ops.mesh.primitive_cone_add(vertices=n, radius1=0.5, radius2=0.5 * top, depth=1)
-        if REMASTER and sides > 4:
-            _smooth(bpy.context.active_object, 40)
     elif kind == "ball":
-        if REMASTER:
-            big = max(abs(v) for v in size) > 3   # hills and clouds need a rounder outline
-            bpy.ops.mesh.primitive_uv_sphere_add(segments=48 if big else 16, ring_count=24 if big else 10, radius=0.5)
-            _smooth(bpy.context.active_object)
-        else:
-            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.5)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=(3 if big else 2) if REMASTER else 1, radius=0.5)
     elif kind == "head":
-        big = REMASTER and max(abs(v) for v in size) > 3
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=(5 if big else 3) if REMASTER else 2, radius=0.5)
-        if REMASTER:
-            _smooth(bpy.context.active_object)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3 if big else 2, radius=0.5)
     elif kind == "ring":
         if REMASTER:
-            bpy.ops.mesh.primitive_torus_add(major_segments=20, minor_segments=8,
+            bpy.ops.mesh.primitive_torus_add(major_segments=12, minor_segments=4,
                                              major_radius=0.5, minor_radius=0.09)
-            _smooth(bpy.context.active_object)
         else:
             bpy.ops.mesh.primitive_torus_add(major_segments=8, minor_segments=3,
                                              major_radius=0.5, minor_radius=0.09)
