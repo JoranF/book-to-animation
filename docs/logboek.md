@@ -109,3 +109,7 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   `/api/assets` en `python -m b2a.cli assets`. Nieuwe env-namen: `ASSET_MODEL`,
   `ASSET_EFFORT`, `ASSET_MAX_NEW`, `ASSET_PREVIEWS`. `meta.json` krijgt
   `assets_made` en `assets_used`.
+- Fout "Streaming is required for operations that may take longer than 10 minutes"
+  bij het maken van een Short: de 3D-regie vraagt tot 32k tokens, en de Anthropic SDK
+  weigert dan een gewone (niet-streamende) aanroep. `b2a/llm.py` streamt nu altijd
+  (`messages.stream` + `get_final_message`), voor alle Claude-stappen.

@@ -122,8 +122,18 @@ def test_haiku_is_called_without_the_fallback_beta(monkeypatch):
 
     class Client:
         def __init__(self):
-            self.beta = type("Beta", (), {"messages": type("M", (), {"create": staticmethod(
-                lambda **kw: sent.setdefault(kw["model"], kw) and Reply())})()})()
+            self.beta = type("Beta", (), {"messages": type("M", (), {"stream": staticmethod(
+                lambda **kw: sent.setdefault(kw["model"], kw) and Stream())})()})()
+
+    class Stream:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def get_final_message(self):
+            return Reply()
 
     monkeypatch.setattr(llm.anthropic, "Anthropic", Client)
     llm.ask("s", [{"role": "user", "content": "x"}], model="claude-haiku-5-5", effort="low", step="t")
