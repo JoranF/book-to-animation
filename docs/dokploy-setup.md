@@ -72,8 +72,11 @@ YouTube en TikTok koppelen: zie [postiz-en-publiceren.md](postiz-en-publiceren.m
    | `CHECK_MODEL` / `CHECK_EFFORT` | nee | Duidelijkheidscheck. Standaard `claude-sonnet-5-5`, `low` |
    | `CLARITY_MIN` | nee | Score (1-10) waaronder de schrijver herschrijft (een "major" probleem altijd). Standaard 8, `0` = check uit. Let op: een waarde uit het dashboard wint |
    | `CLARITY_ROUNDS` | nee | Hoe vaak de schrijver maximaal herschrijft. Standaard 2 |
-   | `ASSET_MODEL` / `ASSET_EFFORT` | nee | Maakt nieuwe props, sets en personages voor de asset library. Standaard `claude-sonnet-5-5`, `medium` |
+   | `ASSET_MODEL` / `ASSET_EFFORT` | nee | Maakt nieuwe props, sets en personages voor de asset library. Standaard `claude-fable-5-2` (Joran, 28-11; ~4x Sonnet per token), `medium` |
    | `ASSET_MAX_NEW` | nee | Hoeveel nieuwe assets één Short mag laten maken. Standaard 3, `0` = alleen kit en bibliotheek |
+   | `ART_STYLE` | nee | `remaster` (standaard: meer polygonen en detail, zichtbaar hoekig, zacht licht, lichtere CRT) of `classic` (oude low-poly look). Wordt alleen gebruikt voor previews en als de A/B-test uit staat. Zie stijl-remaster.md |
+   | `AB_STYLE_MODE` | nee | Startwaarde van de A/B-test van de stijl: `auto` (standaard), `ab`, `remaster` of `classic`. Het dashboard wint |
+   | `AB_MIN_POSTS` | nee | Shorts met cijfers per stijl voordat `auto` een winnaar kiest. Standaard 6 |
    | `ASSET_PREVIEWS` | nee | `0` = geen preview-PNG renderen bij nieuwe assets. Standaard aan |
    | `ANALYSIS_MODEL` / `ANALYSIS_EFFORT` | nee | Trend-brief en playbook. Standaard `claude-sonnet-5-5`, `medium` |
    | `ELEVENLABS_VOICE_<NAAM>` | nee | Voice-id van een personage, wint van `book.json` in elk boek (bijv. `_NARRATOR`, `_PHILOSOPHER`, `_YOUTH`, `_EMPEROR`) |

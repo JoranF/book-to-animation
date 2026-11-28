@@ -38,7 +38,7 @@ MOTIONS = ("bob", "spin", "sway", "pulse", "none")
 HAIR_STYLES = ("spikes", "flat", "bun", "bald")
 MOODS = ("happy", "calm", "worried", "sad", "angry", "tired", "smirk", "plain")
 LOCKED = {"youth", "philosopher"}      # the recurring characters never change
-MAX_PARTS = 48
+MAX_PARTS = 64
 _lock = threading.RLock()
 
 # What the built-in kit holds, with tags so a request like "phone booth" or
@@ -339,9 +339,11 @@ def check_recipe(kind: str, recipe: Any) -> dict[str, Any]:
 # --- making assets with Claude ----------------------------------------------
 
 DESIGN_SYSTEM = """You are the 3D modeller of an animated YouTube Shorts \
-channel in a late-90s low-poly console game style (chunky shapes, few \
-polygons, flat bright colours, a bit toy-like). Everything you make is \
-original. You build one asset as JSON from simple shapes; it is saved and \
+channel in a detailed polygon game style: stylised and toy-like, with \
+visible flat-shaded polygons (boxes get chamfered edges, balls and tubes \
+show their facets), hand-painted looking colours and small details that \
+make things feel crafted (trims, handles, rims, knobs, seams, a second tone). Everything you \
+make is original. You build one asset as JSON from simple shapes; it is saved and \
 reused in every later episode, so make it clear, readable from a distance \
 and in the same style as the rest of the world.
 
@@ -349,15 +351,17 @@ Units are metres. x: left (-) to right (+), y: depth (bigger is further \
 away), z: up. The youth is 1.6 tall, the philosopher 1.2; a desk top is at \
 0.66. Make things their real size (a phone about 0.15 tall, a mug 0.1, a \
 car 1.5); small things may be up to twice as big so they read on a phone \
-screen. Use strong, simple silhouettes, 4 to 30 parts, and 2 to 5 colours \
-from a cheerful retro palette.
+screen. Use a strong, clear silhouette first, then add detail: 8 to 45 \
+parts, and 3 to 6 colours from a warm, cheerful palette (a main colour, a \
+darker and a lighter tone of it, and one or two accents).
 
 PART: {"shape": "box"|"tube"|"ball"|"head"|"ring"|"plane", "color": "#rrggbb", \
 "size": [width, depth, height], "at": [x, y, z] (centre of the part), \
 "rot": [x, y, z] degrees, "sides": 3-12 and "top": 0-2 (tube only: number of \
 sides, top radius ratio; top 0 is a cone), "glow": 0-4 (glowing screens, \
 lights, magic), "moves": true (only the parts the motion should move)}
-"ball" is a chunky low-poly sphere, "head" a smoother one, "ring" a torus \
+"ball" is a faceted sphere (squash it with size for pebbles, cushions, \
+leaves), "head" the same, "ring" a torus \
 lying flat (rotate 90 on x to stand it up), "plane" a flat square.
 
 %s
@@ -629,6 +633,26 @@ def preview_stage(asset: dict[str, Any]) -> dict[str, Any]:
                             "dist": max(1.6, top * 2.6), "height": top * 0.8 + 0.4, "angle": 18}}
     stage["assets"] = {name: {"kind": kind, "recipe": asset["recipe"], "version": asset.get("version", 1)}}
     return stage
+
+
+def refresh_previews(force: bool = False) -> int:
+    """Draw every preview again when the art style changed (or when forced),
+    so the library shows the assets as they look in a Short now. Generated
+    assets are recipes of parts, so they need no rebuild for a new style:
+    the parts themselves are drawn rounder and more detailed."""
+    marker = root() / "previews" / ".style"
+    try:
+        if not force and marker.exists() and marker.read_text().strip() == config.ART_STYLE:
+            return 0
+    except OSError:
+        pass
+    done = 0
+    for asset in generated():
+        if make_preview(asset):
+            done += 1
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.write_text(config.ART_STYLE)
+    return done
 
 
 def make_preview(asset: dict[str, Any]) -> Path | None:

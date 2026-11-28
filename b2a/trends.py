@@ -190,7 +190,7 @@ def score(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 BRIEF_SYSTEM = """You research trends for a YouTube Shorts and TikTok channel that turns \
 philosophy and psychology books into short animated conversations between a calm \
-philosopher and a sarcastic youth, in a late-90s low-poly game style.
+philosopher and a sarcastic youth, in """ + config.STYLE_WORDS + """.
 
 You get public posts from the last weeks with their numbers ("lift" = how many times \
 better than the median post of the same search). Find what is really working: topics, \

@@ -54,6 +54,9 @@ def main() -> None:
                 print(f"{a['kind']:<9} {a['name']:<22} {a['source']:<15} v{a.get('version', '-')} "
                       f"used {a.get('used', 0)}{flag}  {a.get('description', '')}")
             return
+        if args.action == "preview" and not args.name:
+            print(f"drew {assets.refresh_previews(force=True)} previews")
+            return
         if not args.name:
             parser.error("give the asset name")
         if args.action == "new":

@@ -11,17 +11,23 @@ from __future__ import annotations
 
 import json
 import math
+import random
 import zlib
 from typing import Any, Callable
 
 import bpy
+import bmesh  # noqa: I001  (bmesh only imports after bpy)
 from mathutils import Vector
 
-from . import motion
+from . import config, motion
 
 FPS = 15                # low frame rate on purpose, like an old console
-RES = (360, 640)        # rendered small, scaled up with hard pixels later
-AMBIENT = 0.42          # flat fill light baked into every material
+REMASTER = config.REMASTER
+# "remaster": rendered at half the final size with smooth edges, so the extra
+# detail survives; "classic": small and chunky, scaled up with hard pixels.
+RES = (540, 960) if REMASTER else (360, 640)
+AMBIENT = 0.34 if REMASTER else 0.42   # fill light baked into every material
+RIM = 0.32              # remaster: soft light on the outline of every shape
 
 sin, cos, pi = math.sin, math.cos, math.pi
 Updater = Callable[[float, float], None]   # (seconds, scene length)
@@ -50,25 +56,101 @@ def material(color: str, glow: float = 0.0, checker: str | None = None, tiles: f
     out = nodes.new("ShaderNodeOutputMaterial")
     diffuse = nodes.new("ShaderNodeBsdfDiffuse")
     emission = nodes.new("ShaderNodeEmission")
+    emission.name = "Emission"
     add = nodes.new("ShaderNodeAddShader")
     emission.inputs["Strength"].default_value = glow or AMBIENT
-    if checker:
+    if REMASTER:
+        base = _painted(nodes, links, color, checker, tiles)
+    elif checker:
         tex = nodes.new("ShaderNodeTexChecker")
         coord = nodes.new("ShaderNodeNewGeometry")   # world position: squares of 1/tiles metres
         tex.inputs["Color1"].default_value = (*rgb(color), 1)
         tex.inputs["Color2"].default_value = (*rgb(checker), 1)
         tex.inputs["Scale"].default_value = tiles
         links.new(coord.outputs["Position"], tex.inputs["Vector"])
-        links.new(tex.outputs["Color"], diffuse.inputs["Color"])
-        links.new(tex.outputs["Color"], emission.inputs["Color"])
+        base = tex.outputs["Color"]
+    else:
+        base = None
+    if base is not None:
+        links.new(base, diffuse.inputs["Color"])
+        links.new(base, emission.inputs["Color"])
     else:
         diffuse.inputs["Color"].default_value = (*rgb(color), 1)
         emission.inputs["Color"].default_value = (*rgb(color), 1)
-    links.new(diffuse.outputs["BSDF"], add.inputs[0])
-    links.new(emission.outputs["Emission"], add.inputs[1])
-    links.new(add.outputs["Shader"], out.inputs["Surface"])
+    if REMASTER and not glow:
+        # Soft rim light on the silhouette, tinted by the object's own colour.
+        weight = nodes.new("ShaderNodeLayerWeight")
+        weight.inputs["Blend"].default_value = 0.35
+        power = nodes.new("ShaderNodeMath")
+        power.operation = "POWER"
+        links.new(weight.outputs["Facing"], power.inputs[0])
+        power.inputs[1].default_value = 3.0
+        rim = nodes.new("ShaderNodeEmission")
+        tint = [0.55 + 0.45 * c for c in rgb(color)]
+        rim.inputs["Color"].default_value = (*tint, 1)
+        rim_k = nodes.new("ShaderNodeMath")
+        rim_k.operation = "MULTIPLY"
+        links.new(power.outputs[0], rim_k.inputs[0])
+        rim_k.inputs[1].default_value = RIM
+        links.new(rim_k.outputs[0], rim.inputs["Strength"])
+        add2 = nodes.new("ShaderNodeAddShader")
+        links.new(diffuse.outputs["BSDF"], add.inputs[0])
+        links.new(emission.outputs["Emission"], add.inputs[1])
+        links.new(add.outputs["Shader"], add2.inputs[0])
+        links.new(rim.outputs["Emission"], add2.inputs[1])
+        links.new(add2.outputs["Shader"], out.inputs["Surface"])
+    else:
+        links.new(diffuse.outputs["BSDF"], add.inputs[0])
+        links.new(emission.outputs["Emission"], add.inputs[1])
+        links.new(add.outputs["Shader"], out.inputs["Surface"])
     _materials[key] = mat
     return mat
+
+
+def _shade(hex_color: str, k: float) -> tuple[float, float, float, float]:
+    return (*[min(c * k, 1.0) for c in rgb(hex_color)], 1)
+
+
+def _painted(nodes, links, color: str, checker: str | None, tiles: float):
+    """Hand-painted look: soft blotches of a lighter and darker tone of the
+    colour, and for floors a gentle mix of the two tile colours."""
+    coord = nodes.new("ShaderNodeNewGeometry")
+    noise = nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = 3.0
+    noise.inputs["Detail"].default_value = 3.0
+    noise.inputs["Roughness"].default_value = 0.55
+    links.new(coord.outputs["Position"], noise.inputs["Vector"])
+    ramp = nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "EASE"
+    ramp.color_ramp.elements[0].position = 0.3
+    ramp.color_ramp.elements[1].position = 0.7
+    ramp.color_ramp.elements[0].color = _shade(color, 0.9)
+    ramp.color_ramp.elements[1].color = _shade(color, 1.06)
+    links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    if not checker:
+        return ramp.outputs["Color"]
+    # floors and paths: large painted patches of both colours, the tiles faint
+    patches = nodes.new("ShaderNodeTexNoise")
+    patches.inputs["Scale"].default_value = 0.35 * max(tiles, 0.2)
+    patches.inputs["Detail"].default_value = 2.0
+    links.new(coord.outputs["Position"], patches.inputs["Vector"])
+    mix = nodes.new("ShaderNodeMix")
+    mix.data_type = "RGBA"
+    links.new(patches.outputs["Fac"], mix.inputs["Factor"])
+    links.new(ramp.outputs["Color"], mix.inputs["A"])
+    mix.inputs["B"].default_value = _shade(checker, 1.0)
+    tex = nodes.new("ShaderNodeTexChecker")
+    tex.inputs["Color1"].default_value = (1, 1, 1, 1)
+    tex.inputs["Color2"].default_value = (0.9, 0.9, 0.9, 1)
+    tex.inputs["Scale"].default_value = tiles
+    links.new(coord.outputs["Position"], tex.inputs["Vector"])
+    faint = nodes.new("ShaderNodeMix")
+    faint.data_type = "RGBA"
+    faint.blend_type = "MULTIPLY"
+    faint.inputs["Factor"].default_value = 1.0
+    links.new(mix.outputs["Result"], faint.inputs["A"])
+    links.new(tex.outputs["Color"], faint.inputs["B"])
+    return faint.outputs["Result"]
 
 
 def joint(name: str, loc=(0, 0, 0), parent=None):
@@ -79,27 +161,60 @@ def joint(name: str, loc=(0, 0, 0), parent=None):
     return obj
 
 
+def _chamfered_box(size) -> Any:
+    """A box with its edges cut off at an angle (one flat bevel), built at its
+    real size (scale 1) so the cut is even. Still flat shaded: every face shows."""
+    w, d, h = (max(abs(v), 1e-4) for v in size)
+    mesh = bpy.data.meshes.new("box")
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        v.co = Vector((v.co.x * w, v.co.y * d, v.co.z * h))
+    bevel = min(min(w, d, h) * 0.18, 0.035)
+    if bevel > 0.004:
+        bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, profile=0.5, affect="EDGES")
+    bm.to_mesh(mesh)
+    bm.free()
+    obj = bpy.data.objects.new("box", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
 def shape(kind: str, color: str, size=(1, 1, 1), loc=(0, 0, 0), rot=(0, 0, 0), parent=None,
           glow: float = 0.0, sides: int = 6, top: float = 1.0, checker: str | None = None,
           tiles: float = 1.0):
-    """One low-poly part. Sizes are full width, depth and height."""
-    if kind == "box":
+    """One part. Sizes are full width, depth and height.
+
+    Everything is flat shaded, so the polygons show. The remaster style uses
+    more of them than classic: chamfered boxes, 8-sided tubes, 80-face balls.
+    A tube with 4 sides or fewer keeps its shape (pyramids, roofs, flames)."""
+    obj = None
+    big = REMASTER and max(abs(v) for v in size) > 3   # hills, the sun: a few more faces
+    if REMASTER and kind == "box":
+        obj = _chamfered_box(size)
+    elif kind == "box":
         bpy.ops.mesh.primitive_cube_add(size=1)
     elif kind == "tube":      # cylinder or cone, `top` is the top radius ratio
-        bpy.ops.mesh.primitive_cone_add(vertices=sides, radius1=0.5, radius2=0.5 * top, depth=1)
+        n = max(8, round(sides * 1.5)) if REMASTER and sides > 4 else sides
+        bpy.ops.mesh.primitive_cone_add(vertices=n, radius1=0.5, radius2=0.5 * top, depth=1)
     elif kind == "ball":
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.5)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=(3 if big else 2) if REMASTER else 1, radius=0.5)
     elif kind == "head":
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.5)
+        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3 if big else 2, radius=0.5)
     elif kind == "ring":
-        bpy.ops.mesh.primitive_torus_add(major_segments=8, minor_segments=3,
-                                         major_radius=0.5, minor_radius=0.09)
+        if REMASTER:
+            bpy.ops.mesh.primitive_torus_add(major_segments=12, minor_segments=4,
+                                             major_radius=0.5, minor_radius=0.09)
+        else:
+            bpy.ops.mesh.primitive_torus_add(major_segments=8, minor_segments=3,
+                                             major_radius=0.5, minor_radius=0.09)
     elif kind == "plane":
         bpy.ops.mesh.primitive_plane_add(size=1)
     else:
         raise ValueError(kind)
-    obj = bpy.context.active_object
-    obj.scale = size
+    if obj is None:
+        obj = bpy.context.active_object
+        obj.scale = size
     obj.location = loc
     obj.rotation_euler = [math.radians(a) for a in rot]
     obj.data.materials.append(material(color, glow, checker, tiles))
@@ -142,7 +257,9 @@ HEADS: dict[str, dict[str, Any]] = {
 
 
 def build_face(head, look: dict[str, Any], r: float, mood: str) -> dict[str, Any]:
-    """Eyes, brows and mouth as tiny blocks stuck on the front of the head."""
+    """Eyes, brows and mouth stuck on the front of the head."""
+    if REMASTER:
+        return build_face_remaster(head, look, r, mood)
     front = -r * 0.92
     parts: dict[str, Any] = {"brows": [], "eyes": []}
     for side in (-1, 1):
@@ -166,18 +283,64 @@ def build_face(head, look: dict[str, Any], r: float, mood: str) -> dict[str, Any
     return parts
 
 
+def build_face_remaster(head, look: dict[str, Any], r: float, mood: str) -> dict[str, Any]:
+    """Rounder face: glossy eyes with a pupil and a highlight, soft brows, a
+    small nose, a mouth with a lip line and a hint of cheeks."""
+    front = -r * 0.9
+    parts: dict[str, Any] = {"brows": [], "eyes": []}
+    tilt_of = {"worried": 18, "sad": 22, "angry": -24, "smirk": -8, "tired": 10}
+    lid = {"tired": 0.55, "angry": 0.75, "smirk": 0.8}.get(mood, 1.0)
+    brow_color = look.get("beard") or look.get("hair") or "#3a2d25"
+    for side in (-1, 1):
+        x = side * r * 0.36
+        eye = shape("ball", "#fbfbf7", (r * 0.4, r * 0.2, r * 0.5 * lid), (x, front + r * 0.02, r * 0.1), parent=head)
+        shape("ball", "#2a1d16", (r * 0.25, r * 0.12, r * 0.31 * lid), (x - side * r * 0.03, front - r * 0.06, r * 0.07), parent=head)
+        shape("ball", "#0d0b0f", (r * 0.13, r * 0.08, r * 0.17 * lid), (x - side * r * 0.03, front - r * 0.11, r * 0.07), parent=head)
+        shape("ball", "#ffffff", (r * 0.08, r * 0.05, r * 0.08), (x - side * r * 0.08, front - r * 0.15, r * 0.15), parent=head, glow=1.6)
+        if lid < 1.0:   # heavy eyelid in skin colour
+            shape("ball", look["skin"], (r * 0.44, r * 0.2, r * 0.2), (x, front - r * 0.02, r * 0.1 + r * 0.25 * lid), parent=head)
+        tilt = tilt_of.get(mood, 0) * side
+        brow = shape("box", brow_color, (r * 0.46, r * 0.1, r * 0.1),
+                     (x, front - r * 0.01, r * 0.46), rot=(0, tilt, 0), parent=head)
+        parts["eyes"].append(eye)
+        parts["brows"].append(brow)
+        shape("ball", "#e8857a", (r * 0.26, r * 0.08, r * 0.14), (side * r * 0.56, front + r * 0.12, -r * 0.22), parent=head)
+    shape("ball", look["skin"], (r * 0.2, r * 0.22, r * 0.18), (0, front - r * 0.08, -r * 0.12), parent=head)
+    happy = mood in ("happy", "calm", "smirk")
+    mouth_w = r * (0.46 if happy else 0.3)
+    parts["mouth"] = shape("box", "#5a1f24", (mouth_w, r * 0.1, r * 0.1), (0, front + r * 0.01, -r * 0.42), parent=head)
+    corner = 0.08 if happy else (-0.06 if mood in ("sad", "worried", "angry") else 0.0)
+    if corner:
+        for side in (-1, 1):
+            shape("ball", "#5a1f24", (r * 0.1, r * 0.09, r * 0.1),
+                  (side * mouth_w * 0.55, front + r * 0.01, -r * 0.42 + r * corner), parent=head)
+    return parts
+
+
 def build_head(parent, look: dict[str, Any], r: float, mood: str, z: float = 0.0):
     neck = joint("neck", (0, 0, z), parent)
     head = shape("head", look["skin"], (r * 2, r * 2, r * 2.05), (0, 0, r * 0.9), parent=neck)
     # children of `head` live in its scaled space, so use unit sizes
     unit = 0.5
     style = look.get("hair_style")
+    if REMASTER:
+        for side in (-1, 1):   # ears
+            shape("ball", look["skin"], (0.14, 0.1, 0.24), (side * 0.48, 0.04, 0.02), parent=head)
+        if style in ("spikes", "flat", "bun"):   # hair hugs the skull instead of a block on top
+            low = 0.08 if style == "spikes" else 0.0
+            shape("ball", look["hair"], (1.06, 1.04, 0.86 - low), (0, 0.06, 0.2 - low), parent=head)
+            shape("ball", look["hair"], (1.04, 0.5, 0.7), (0, 0.24, 0.02), parent=head)
     if style == "spikes":
         for x, y, tilt in ((-0.28, 0.0, 28), (0.0, -0.12, -6), (0.28, 0.0, -28), (-0.12, 0.25, 12), (0.14, 0.22, -14)):
-            shape("tube", look["hair"], (0.42, 0.42, 0.6), (x, y, unit * 0.95), rot=(-18, tilt, 0),
-                  parent=head, sides=4, top=0.0)
+            shape("tube", look["hair"], (0.42, 0.42, 0.6), (x, y, unit * (1.05 if REMASTER else 0.95)), rot=(-18, tilt, 0),
+                  parent=head, sides=7 if REMASTER else 4, top=0.0)
+    elif style == "flat" and REMASTER:   # side parting with a soft fringe
+        shape("ball", look["hair"], (0.7, 0.3, 0.26), (-0.12, -0.3, 0.36), rot=(0, -12, 0), parent=head)
     elif style == "flat":
         shape("box", look["hair"], (0.92, 0.9, 0.3), (0, 0.06, unit * 0.82), parent=head)
+    elif style == "bun" and REMASTER:
+        shape("ball", look["hair"], (0.42, 0.42, 0.42), (0, 0.3, unit * 1.12), parent=head)
+        shape("ring", look["hair"], (0.36, 0.36, 0.5), (0, 0.3, unit * 1.12), rot=(90, 0, 0), parent=head)
     elif style == "bun":
         shape("box", look["hair"], (0.96, 0.9, 0.34), (0, 0.08, unit * 0.8), parent=head)
         shape("ball", look["hair"], (0.45, 0.45, 0.45), (0, 0.2, unit * 1.35), parent=head)
@@ -185,6 +348,10 @@ def build_head(parent, look: dict[str, Any], r: float, mood: str, z: float = 0.0
     if look.get("beard"):
         shape("tube", look["beard"], (0.8, 0.5, 0.7), (0, -0.3, -unit * 0.95), rot=(180, 0, 0),
               parent=head, sides=5, top=0.0)
+        if REMASTER:   # moustache over the lip, a fuller chin
+            for side in (-1, 1):
+                shape("ball", look["beard"], (0.3, 0.16, 0.13), (side * 0.12, -0.47, -0.13), rot=(0, side * 14, 0), parent=head)
+            shape("ball", look["beard"], (0.74, 0.5, 0.42), (0, -0.2, -0.36), parent=head)
     if look.get("glasses"):
         for side in (-1, 1):
             shape("ring", "#2b2b33", (0.4, 0.4, 0.4), (side * 0.18, -unit * 0.99, 0.06), rot=(90, 0, 0), parent=head)
@@ -227,11 +394,16 @@ class Character:
             big_backpack(self.body, (0, 0.42 * s, torso_h * 0.75), 1.0 * s)
 
         self.neck, self.head, self.face = build_head(self.body, look, r_head, mood or look["mood"], torso_h)
+        if REMASTER:   # a neck, and a rounded collar where the top meets it
+            shape("tube", look["skin"], (0.13 * s, 0.13 * s, 0.12 * s), (0, 0, torso_h + 0.02 * s), parent=self.body, sides=6)
+            shape("ring", look.get("shirt") or look["top"], (0.26 * s, 0.22 * s, 0.4 * s), (0, 0, torso_h - 0.01 * s), parent=self.body)
 
         self.arms, self.elbows, self.hands = [], [], []
         upper = arm * 0.48
         for side in (-1, 1):
             shoulder = joint("shoulder", (side * (0.24 * s * w + 0.03), 0, torso_h * 0.92), self.body)
+            if REMASTER:   # round shoulder instead of the flat top of the sleeve
+                shape("ball", look["top"], (0.165 * s, 0.165 * s, 0.165 * s), (0, 0, -0.01 * s), parent=shoulder)
             shape("tube", look["top"], (0.15 * s, 0.15 * s, upper + 0.03 * s), (0, 0, -upper / 2), parent=shoulder, sides=5, top=1.1)
             if look.get("stripe"):
                 shape("tube", look["stripe"], (0.165 * s, 0.165 * s, 0.05 * s), (0, 0, -arm * 0.3), parent=shoulder, sides=5)
@@ -239,6 +411,9 @@ class Character:
             shape("ball", look["top"], (0.15 * s, 0.15 * s, 0.15 * s), (0, 0, 0), parent=elbow)
             shape("tube", look["top"], (0.14 * s, 0.14 * s, arm - upper), (0, 0, -(arm - upper) / 2), parent=elbow, sides=5, top=1.1)
             hand = shape("ball", look["skin"], (0.16 * s, 0.16 * s, 0.16 * s), (0, 0, -(arm - upper) - 0.03 * s), parent=elbow)
+            if REMASTER:   # cuff and thumb
+                shape("ring", look.get("stripe") or look["top"], (0.17 * s, 0.17 * s, 0.4 * s), (0, 0, -(arm - upper) + 0.04 * s), parent=elbow)
+                shape("ball", look["skin"], (0.07 * s, 0.07 * s, 0.09 * s), (-side * 0.05 * s, -0.05 * s, -(arm - upper) - 0.0 * s), parent=elbow)
             self.arms.append(shoulder)
             self.elbows.append(elbow)
             self.hands.append(hand)
@@ -251,7 +426,10 @@ class Character:
             shape("tube", look["shorts"], (0.17 * s, 0.17 * s, leg * 0.5), (0, 0, -leg * 0.25), parent=hip, sides=5)
             shape("tube", look["legs"], (0.13 * s, 0.13 * s, leg * 0.5), (0, 0, -leg * 0.72), parent=hip, sides=5)
             shape("box", look["shoes"], (0.2 * s, 0.34 * s, 0.14 * s), (0, -0.07 * s, -leg + 0.07 * s), parent=hip)
-            shape("box", look["shoe_tip"], (0.2 * s, 0.1 * s, 0.1 * s), (0, -0.25 * s, -leg + 0.05 * s), parent=hip)
+            if REMASTER:   # rounded toe cap and a sole
+                shape("ball", look["shoe_tip"], (0.2 * s, 0.2 * s, 0.13 * s), (0, -0.22 * s, -leg + 0.065 * s), parent=hip)
+            else:
+                shape("box", look["shoe_tip"], (0.2 * s, 0.1 * s, 0.1 * s), (0, -0.25 * s, -leg + 0.05 * s), parent=hip)
             self.legs.append(hip)
 
         if look.get("cane"):
@@ -369,6 +547,14 @@ def prop_desk(p) -> Updater | None:
     for dx in (-0.58, 0.58):
         for dy in (-0.24, 0.24):
             shape("box", "#7a4f26", (0.07, 0.07, 0.6), (x + dx, y + dy, 0.3))
+    if REMASTER:   # a drawer block with brass knobs, and a book and mug on top
+        shape("box", "#8a5d31", (0.42, 0.5, 0.42), (x + 0.36, y, 0.38))
+        for z in (0.48, 0.28):
+            shape("box", "#a7743f", (0.36, 0.04, 0.15), (x + 0.36, y - 0.25, z))
+            shape("ball", "#e0b84a", (0.05, 0.05, 0.05), (x + 0.36, y - 0.28, z))
+        shape("box", "#2a6f97", (0.26, 0.2, 0.05), (x - 0.4, y + 0.05, 0.68), rot=(0, 0, 12))
+        shape("box", "#f4f1e8", (0.24, 0.18, 0.02), (x - 0.4, y + 0.05, 0.71), rot=(0, 0, 12))
+        shape("tube", "#e9ecef", (0.09, 0.09, 0.1), (x - 0.12, y + 0.12, 0.71), sides=8)
     return None
 
 
@@ -455,6 +641,16 @@ def prop_fireplace(p) -> Updater:
     shape("box", "#8d5b4c", (1.5, 0.4, 1.3), (x, y, 0.65))
     shape("box", "#1c1410", (0.9, 0.1, 0.75), (x, y - 0.2, 0.42))
     shape("box", "#6e463a", (1.7, 0.5, 0.1), (x, y, 1.35))
+    if REMASTER:   # stone edge, logs, a clock and candles on the mantel
+        for i in range(7):
+            shape("ball", "#9c8a7a" if i % 2 else "#857565", (0.3, 0.14, 0.26), (x - 0.6 + i * 0.2, y - 0.2, 0.86 + 0.02 * (i % 2)))
+        for dz, turn in ((0.08, 10), (0.16, -14)):
+            shape("tube", "#5a3a22", (0.12, 0.12, 0.7), (x, y - 0.2, dz), rot=(0, 90, turn), sides=6)
+        shape("tube", "#c9a227", (0.22, 0.12, 0.22), (x - 0.4, y - 0.05, 1.52), rot=(90, 0, 0), sides=10)
+        shape("tube", "#f4f1e8", (0.16, 0.13, 0.16), (x - 0.4, y - 0.09, 1.52), rot=(90, 0, 0), sides=10)
+        for dx in (0.3, 0.5):
+            shape("tube", "#f7f1dc", (0.06, 0.06, 0.22), (x + dx, y, 1.51), sides=6)
+            shape("ball", "#ffcc55", (0.05, 0.05, 0.08), (x + dx, y, 1.65), glow=3.0)
     flames = [shape("tube", color, (0.24, 0.12, 0.5), (x + dx, y - 0.24, 0.3), sides=4, top=0.0, glow=3.0)
               for dx, color in ((-0.22, "#ff7b1c"), (0.0, "#ffd23f"), (0.22, "#ff7b1c"))]
     light = bpy.data.objects.new("fire", bpy.data.lights.new("fire", "POINT"))
@@ -506,12 +702,15 @@ def prop_easel(p) -> Updater:
     spots = (("#e63946", -0.25, 1.5), ("#ffd23f", 0.1, 1.35), ("#2a9d8f", 0.25, 1.0), ("#457b9d", -0.15, 0.95),
              ("#f4a261", 0.0, 1.15), ("#9b5de5", -0.3, 1.2), ("#e63946", 0.28, 1.5))
     for color, dx, z in spots:
-        dabs.append(shape("box", color, (0.24, 0.02, 0.22), (x + dx, y - 0.1, z)))
+        dab = shape("box", color, (0.24, 0.02, 0.22), (x + dx, y - 0.1, z))
+        dab["base"] = tuple(dab.scale)
+        dabs.append(dab)
 
     def update(t, T):
         for i, dab in enumerate(dabs):   # the painting fills in while he paints
             show = ease((t - i * T / (len(dabs) + 2)) / 0.3)
-            dab.scale = (0.24 * show, 0.02, 0.22 * show)
+            bx, by, bz = dab["base"]
+            dab.scale = (bx * show, by, bz * show)
     return update
 
 
@@ -532,6 +731,16 @@ def prop_big_backpack(p) -> Updater | None:
 def prop_tree(p) -> Updater | None:
     x, y = p.get("pos", (0, 0))
     s = p.get("size", 1.0)
+    if REMASTER:   # rounded, layered crown on a tapering trunk with roots
+        shape("tube", "#7a4f26", (0.3 * s, 0.3 * s, 1.3 * s), (x, y, 0.65 * s), sides=6, top=0.6)
+        for a in (0, 120, 240):
+            shape("ball", "#6b4422", (0.22 * s, 0.4 * s, 0.14 * s), (x + 0.16 * s * sin(math.radians(a)), y + 0.16 * s * cos(math.radians(a)), 0.04 * s),
+                  rot=(0, 0, -a), )
+        for dx, dy, dz, k, color in ((0, 0, 1.75, 1.25, "#2f9e44"), (-0.42, 0.1, 1.45, 0.85, "#2b8a3e"),
+                                     (0.45, -0.05, 1.5, 0.9, "#37b24d"), (0.1, -0.2, 2.25, 0.8, "#40c057"),
+                                     (-0.15, 0.3, 2.1, 0.75, "#2f9e44")):
+            shape("ball", color, (k * s, k * s, k * 0.9 * s), (x + dx * s, y + dy * s, dz * s))
+        return None
     shape("tube", "#7a4f26", (0.25 * s, 0.25 * s, 0.9 * s), (x, y, 0.45 * s), sides=5)
     shape("tube", "#2f9e44", (1.3 * s, 1.3 * s, 1.3 * s), (x, y, 1.4 * s), sides=6, top=0.0)
     shape("tube", "#37b24d", (1.0 * s, 1.0 * s, 1.1 * s), (x, y, 2.1 * s), sides=6, top=0.0)
@@ -546,6 +755,20 @@ def prop_house(p) -> Updater | None:
     shape("tube", p.get("roof", "#c1440e"), (w * 1.5, 2.9, 1.2), (x, y, h + 0.6), rot=(0, 0, 45), sides=4, top=0.0)
     shape("box", "#6b4a2f", (0.6, 0.06, 1.2), (x - w * 0.2, y - 1.01, 0.6))
     shape("box", "#8ecae6", (0.6, 0.06, 0.6), (x + w * 0.22, y - 1.01, h * 0.62), glow=0.8)
+    if REMASTER:   # trim, a door frame and step, a chimney, a flower box
+        roof = p.get("roof", "#c1440e")
+        shape("box", "#f8f4ea", (0.72, 0.1, 0.72), (x + w * 0.22, y - 0.99, h * 0.62))
+        shape("box", "#f8f4ea", (0.05, 0.12, 0.6), (x + w * 0.22, y - 1.05, h * 0.62))
+        shape("box", "#f8f4ea", (0.6, 0.12, 0.05), (x + w * 0.22, y - 1.05, h * 0.62))
+        shape("box", "#7a5230", (0.68, 0.2, 0.14), (x + w * 0.22, y - 1.1, h * 0.62 - 0.36))
+        for dx in (-0.2, 0.0, 0.2):
+            shape("ball", ("#e63946", "#ffd23f", "#f78fb3")[int(dx * 10) % 3], (0.13, 0.13, 0.13), (x + w * 0.22 + dx, y - 1.12, h * 0.62 - 0.26))
+        shape("box", "#f8f4ea", (0.74, 0.1, 1.32), (x - w * 0.2, y - 0.99, 0.66))
+        shape("ball", "#ffd23f", (0.07, 0.07, 0.07), (x - w * 0.2 + 0.2, y - 1.06, 0.62))
+        shape("box", "#b9b2a3", (0.9, 0.4, 0.1), (x - w * 0.2, y - 1.2, 0.05))
+        shape("box", "#9a6a55", (0.36, 0.36, 1.1), (x + w * 0.28, y + 0.3, h + 0.75))
+        shape("box", "#6e4a3a", (0.44, 0.44, 0.1), (x + w * 0.28, y + 0.3, h + 1.32))
+        shape("box", _darker(roof), (w * 1.06, 2.1, 0.12), (x, y, h + 0.04))
     return None
 
 
@@ -590,6 +813,9 @@ def prop_bed(p) -> Updater | None:
     shape("box", "#6b4a2f", (1.1, 2.0, 0.3), (x, y, 0.2))
     shape("box", "#3a6ea5", (1.05, 1.5, 0.16), (x, y - 0.2, 0.42))
     shape("box", "#f4f1e8", (0.8, 0.4, 0.14), (x, y + 0.72, 0.44))
+    if REMASTER:   # headboard, folded blanket edge
+        shape("box", "#5a3d26", (1.15, 0.1, 0.9), (x, y + 1.0, 0.5))
+        shape("box", "#e8eef5", (1.07, 0.24, 0.06), (x, y + 0.48, 0.5))
     return None
 
 
@@ -600,6 +826,10 @@ def prop_window(p) -> Updater | None:
     shape("ball", "#fff7c2", (0.28, 0.05, 0.28), (x + 0.2, y - 0.08, z + 0.2), glow=3)
     shape("box", "#6b4a2f", (0.05, 0.12, 0.95), (x, y - 0.03, z))
     shape("box", "#6b4a2f", (0.95, 0.12, 0.05), (x, y - 0.03, z))
+    if REMASTER:   # sill and two soft curtains
+        shape("box", "#7d5836", (1.3, 0.24, 0.07), (x, y - 0.12, z - 0.58))
+        for side in (-1, 1):
+            shape("tube", p.get("curtain", "#c9584c"), (0.3, 0.14, 1.35), (x + side * 0.68, y - 0.14, z - 0.05), sides=6, top=0.75)
     return None
 
 
@@ -616,6 +846,11 @@ def prop_chair(p) -> Updater | None:
     shape("box", color, (0.9, 0.2, 1.1), (x, y + 0.35, 0.75))
     for dx in (-0.45, 0.45):
         shape("box", color, (0.16, 0.8, 0.7), (x + dx, y, 0.4))
+    if REMASTER:   # cushion and wooden feet
+        shape("box", _darker(color, 1.18), (0.72, 0.7, 0.12), (x, y - 0.02, 0.57))
+        for dx in (-0.4, 0.4):
+            for dy in (-0.32, 0.32):
+                shape("tube", "#5a3d26", (0.07, 0.07, 0.1), (x + dx, y + dy, 0.03), sides=6)
     return None
 
 
@@ -711,11 +946,50 @@ def sky(top: str, sun_angle=(50, 0, 30), sun_color="#ffffff", sun_power=2.6) -> 
     deg(sun, *sun_angle)
     sun.data.energy = sun_power
     sun.data.color = rgb(sun_color)
-    sun.data.angle = 0
+    sun.data.angle = math.radians(5) if REMASTER else 0
 
 
 def ground(color: str, checker: str | None = None, tiles: float = 0.5, size: float = 80) -> None:
     shape("plane", color, (size, size, 1), (0, 0, 0), checker=checker, tiles=tiles)
+    if REMASTER:
+        scatter(color)
+
+
+def _darker(hex_color: str, k: float = 0.75) -> str:
+    h = hex_color.lstrip("#")
+    return "#" + "".join(f"{max(0, min(255, int(int(h[i:i + 2], 16) * k))):02x}" for i in (0, 2, 4))
+
+
+def _is_green(hex_color: str) -> bool:
+    h = hex_color.lstrip("#")
+    r, g, b = (int(h[i:i + 2], 16) for i in (0, 2, 4))
+    return g > r + 12 and g > b + 12
+
+
+def scatter(color: str, count: int = 90) -> None:
+    """Small things on the ground so it is not an empty floor: grass tufts and
+    flowers on grass, pebbles and the odd tuft on paving or sand. Always the
+    same for the same ground, and never where the actors stand."""
+    rng = random.Random(zlib.crc32(color.encode()))
+    grass = _is_green(color)
+    tuft = _darker(color, 0.78) if grass else "#5aa346"
+    for _ in range(count):
+        y = rng.uniform(-3, 16)
+        x = rng.uniform(-1, 1) * (1.4 + 0.45 * (y + 4))    # roughly what the camera sees
+        if abs(x) < 1.8 and -0.6 < y < 2.5 or abs(x) < 0.7 and y < 10:   # actors and paths
+            continue
+        roll = rng.random()
+        if grass and roll < 0.6 or not grass and roll < 0.2:
+            for i in range(3):
+                shape("tube", tuft, (0.1, 0.1, rng.uniform(0.24, 0.4)), (x + (i - 1) * 0.06, y + rng.uniform(-0.04, 0.04), 0.14),
+                      rot=((i - 1) * 16, (i - 1) * -10, 0), sides=4, top=0.0)
+        elif grass and roll < 0.78:
+            shape("tube", "#3f8f3a", (0.03, 0.03, 0.2), (x, y, 0.1), sides=4)
+            shape("ball", rng.choice(("#ffd23f", "#ffffff", "#f78fb3", "#9b8cf2")), (0.13, 0.13, 0.1), (x, y, 0.22))
+        else:
+            k = rng.uniform(0.15, 0.4)
+            shape("ball", rng.choice(("#9a9a92", "#b5ada0", "#85827a")), (k, k * 0.9, k * 0.55), (x, y, k * 0.12),
+                  rot=(0, 0, rng.uniform(0, 90)))
 
 
 def room(floor: str, floor2: str, wall: str, width=7.0, depth=4.5, height=7.0) -> None:
@@ -724,6 +998,18 @@ def room(floor: str, floor2: str, wall: str, width=7.0, depth=4.5, height=7.0) -
     for side in (-1, 1):
         shape("box", wall, (0.2, depth + 6, height), (side * width / 2, depth / 2 - 3, height / 2))
     shape("box", "#4a3426", (width, 0.26, 0.18), (0, depth - 0.02, 0.09))
+    if REMASTER:   # wainscot panels with a rail, and a framed picture on the back wall
+        panel = _darker(wall, 0.82)
+        shape("box", panel, (width, 0.08, 1.0), (0, depth - 0.12, 0.5))
+        shape("box", _darker(wall, 0.65), (width, 0.14, 0.07), (0, depth - 0.14, 1.02))
+        for i in range(7):
+            shape("box", _darker(wall, 0.74), (0.7, 0.04, 0.6), (-3.0 + i * 1.0, depth - 0.17, 0.52))
+        for side in (-1, 1):
+            shape("box", panel, (0.08, depth + 6, 1.0), (side * (width / 2 - 0.12), depth / 2 - 3, 0.5))
+        shape("box", "#6b4a2f", (1.1, 0.06, 0.8), (0, depth - 0.12, 2.75))
+        shape("box", "#86b7c9", (0.92, 0.06, 0.62), (0, depth - 0.15, 2.75))
+        shape("ball", "#5c9c55", (0.9, 0.05, 0.3), (0.05, depth - 0.19, 2.52))
+        shape("ball", "#f6e3a1", (0.16, 0.04, 0.16), (0.25, depth - 0.19, 2.88), glow=1.0)
 
 
 def set_bedroom_night(p):
@@ -824,6 +1110,94 @@ def make_camera(spec: dict[str, Any]) -> Updater:
     return update
 
 
+# --- keeping actors in the set ----------------------------------------------
+# The stager places things by numbers and sometimes puts a chair where a
+# character stands, or a character beyond a wall or off the island. Props make
+# room for the actors (they are rebuilt a bit further away), and actors are
+# kept inside rooms and on islands.
+
+ROOM_SETS = {"bedroom_night", "study", "workshop"}
+ACTOR_R = 0.32                       # how much floor a character needs
+NEVER_MOVE = {"rug", "path", "window", "cloud", "sun", "hill", "island", "floating_head", "falling_paper"}
+
+
+def _keep_on_set(actors: list[dict[str, Any]], set_name: str, own_set: dict[str, Any] | None) -> None:
+    room = set_name in ROOM_SETS or bool(own_set and own_set.get("room"))
+    for spec in actors:
+        for key in ("pos", "to"):
+            pos = spec.get(key)
+            if not isinstance(pos, (list, tuple)) or len(pos) < 2:
+                continue
+            x, y = float(pos[0]), float(pos[1])
+            if room:      # inside the walls (x +-3.5, back wall at y 4.5)
+                x, y = max(-3.0, min(3.0, x)), min(y, 3.8)
+            elif set_name == "island":   # on the main island, not over its edge
+                dx, dy = x, y - 2.5
+                d = math.hypot(dx, dy)
+                if d > 3.9:
+                    x, y = dx * 3.9 / d, 2.5 + dy * 3.9 / d
+            spec[key] = [x, y, *list(pos[2:])]
+
+
+def _actor_spots(actors: list[dict[str, Any]]) -> list[tuple[float, float]]:
+    spots = []
+    for spec in actors:
+        for key in ("pos", "to"):
+            pos = spec.get(key)
+            if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+                spots.append((float(pos[0]), float(pos[1])))
+    return spots or []
+
+
+def _footprint(objs) -> tuple[float, float, float, float, float] | None:
+    """(min x, max x, min y, max y, min z) of what a prop built, in the world."""
+    bpy.context.view_layer.update()
+    xs, ys, zs = [], [], []
+    for obj in objs:
+        if obj.type != "MESH":
+            continue
+        for corner in obj.bound_box:
+            w = obj.matrix_world @ Vector(corner)
+            xs.append(w.x); ys.append(w.y); zs.append(w.z)
+    return (min(xs), max(xs), min(ys), max(ys), min(zs)) if xs else None
+
+
+def _push(box, spots) -> tuple[float, float] | None:
+    """The smallest shift that frees every actor spot, or None when none is hit."""
+    x0, x1, y0, y1, _ = box
+    hit = [(x, y) for x, y in spots if x0 - ACTOR_R < x < x1 + ACTOR_R and y0 - ACTOR_R < y < y1 + ACTOR_R]
+    if not hit:
+        return None
+    if x1 - x0 > 2.5 or y1 - y0 > 2.5:      # a big thing (a house): move it back
+        return 0.0, max(y + ACTOR_R - y0 for _, y in hit) + 0.05
+    centre = (x0 + x1) / 2
+    right = max(x + ACTOR_R - x0 for x, _ in hit) + 0.05      # move it right of them
+    left = -(max(x1 - (x - ACTOR_R) for x, _ in hit) + 0.05)  # or left of them
+    if abs(right) == abs(left):
+        return (right if centre >= 0 else left), 0.0
+    return (right if abs(right) < abs(left) else left), 0.0
+
+
+def _place_prop(build, spec: dict[str, Any], spots) -> Updater | None:
+    if spec.get("type") in NEVER_MOVE or not spots or not isinstance(spec.get("pos"), (list, tuple)):
+        return build(spec)
+    before = set(bpy.data.objects)
+    updater = build(spec)
+    made = [o for o in bpy.data.objects if o not in before]
+    box = _footprint(made)
+    if not box or box[4] > 0.4:          # things on a desk or hanging up do not block anyone
+        return updater
+    shift = _push(box, spots)
+    if not shift:
+        return updater
+    for obj in made:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    pos = list(spec["pos"])
+    pos[0] += shift[0]
+    pos[1] += shift[1]
+    return build({**spec, "pos": pos})
+
+
 # --- scene ----------------------------------------------------------------
 
 def build_scene(stage: dict[str, Any]) -> list[Updater]:
@@ -838,18 +1212,22 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
         entry = library.get(name)
         return entry["recipe"] if entry and entry.get("kind") == kind and entry.get("recipe") else None
 
+    base_seed = int(stage.get("seed", 0)) ^ zlib.crc32(json.dumps(stage, sort_keys=True).encode())
     set_name = stage.get("set", "field")
     if recipe("set", set_name):
         updaters.extend(library_set(recipe("set", set_name)))
     else:
         SETS[set_name](stage)
+    actors = [dict(spec) for spec in stage.get("actors", [])]
+    _keep_on_set(actors, set_name, recipe("set", set_name))
+    spots = _actor_spots(actors)
     for spec in stage.get("props", []):
         own = recipe("prop", spec["type"])
-        updater = library_prop(own, spec) if own else PROPS[spec["type"]](spec)
+        build = (lambda sp, own=own: library_prop(own, sp)) if own else PROPS[spec["type"]]
+        updater = _place_prop(build, dict(spec), spots)
         if updater:
             updaters.append(updater)
-    base_seed = int(stage.get("seed", 0)) ^ zlib.crc32(json.dumps(stage, sort_keys=True).encode())
-    for index, spec in enumerate(stage.get("actors", [])):
+    for index, spec in enumerate(actors):
         own = recipe("character", spec["who"]) if spec["who"] not in ("youth", "philosopher") else None
         char = Character(spec["who"], spec.get("pos", (0, 0)), spec.get("face", 0.0),
                          spec.get("mood"), spec.get("carry"), character_look(own) if own else None)
@@ -891,6 +1269,14 @@ def setup_render(width: int = RES[0], height: int = RES[1]) -> None:
     scene.cycles.pixel_filter_type = "BOX"
     scene.cycles.filter_width = 0.01     # no anti-aliasing: hard jagged edges
     scene.cycles.use_light_tree = False
+    if REMASTER:   # smooth edges and soft shadows, cleaned up by the denoiser
+        scene.cycles.samples = 4          # the denoiser does the rest: about as fast as classic
+        scene.cycles.pixel_filter_type = "BLACKMAN_HARRIS"
+        scene.cycles.filter_width = 1.5
+        scene.cycles.use_denoising = True
+        scene.cycles.denoiser = "OPENIMAGEDENOISE"
+        scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
+        scene.cycles.denoising_prefilter = "FAST"
     scene.render.resolution_x, scene.render.resolution_y = width, height
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"

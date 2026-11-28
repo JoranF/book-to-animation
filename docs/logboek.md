@@ -152,3 +152,28 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   `python -m b2a.cli clarity` test oude Shorts opnieuw. Let op: het dashboard had
   `clarity_min` = 7 bewaard; dat wint van de nieuwe standaard tot je het aanpast.
 - Zie [cast-en-duidelijkheid.md](cast-en-duidelijkheid.md).
+
+## 28-11-2026: meer detail, remaster-stijl
+
+- Joran: animaties te low-poly, liever meer detail, een beetje als een handheld-
+  remaster van een klassieke 3D-game (alleen de algemene stijl, eigen personages).
+- Nieuw: `ART_STYLE=remaster` (standaard): meer polygonen,
+  geschilderde materialen met randlicht, zachte schaduwen + anti-aliasing +
+  denoiser, gedetailleerde gezichten en kleding, aangeklede sets en props,
+  540x960 renderen en een lichter CRT-filter. `ART_STYLE=classic` = oude look.
+- Asset library: recepten en cast-looks krijgen de stijl vanzelf; previews worden
+  bij een stijlwissel opnieuw getekend; ontwerpprompt vraagt meer detail.
+- Rendertijd ~1,4-1,5x (Short ~8 → ~11-12 min). Zie [stijl-remaster.md](stijl-remaster.md).
+- Feedback Joran: CRT-effect houden → volle CRT terug (pixels op rendermaat).
+  Personages liepen in de laatste clips door props of uit de set: props maken nu
+  plaats voor personages en personages blijven binnen kamer/eiland.
+- Feedback Joran (ronde 2): "a bit less crt", "i do like the blocky polygon look",
+  "a bit more details but polygon look so more polygons", "use fable for the models".
+  → Geen gladde vormen meer: flat-shaded, blokken met smalle chamfer, ~1,5x zoveel
+  zijden, facet-bollen. CRT lichter. `ASSET_MODEL` standaard Fable 5.2 (~4x Sonnet
+  per token, ~$0,20 per nieuw asset). Rendertijd nu ~1,3-1,4x classic.
+- Joran: "keep both styles and see which one performs better" → A/B-test van de
+  stijl (`b2a/abtest.py`): elke Short krijgt remaster of classic (`art_style` in
+  meta.json), feedback-loop groepeert per stijl, dashboard-blok "A/B test: art
+  style" met stand `auto` (50/50, daarna winnaar vaker) / `ab` / één stijl.
+  Zie [stijl-remaster.md](stijl-remaster.md). A/B voor de stream clipper loopt apart.

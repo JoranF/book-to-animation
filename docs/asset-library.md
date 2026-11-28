@@ -11,11 +11,19 @@ assets aan).
 | **Ingebouwd** | De vaste kit in code: de Jongeman, de Filosoof, de vader, grijze mensen, 7 sets, 23 props | `b2a/world.py` + `b2a/stage.py` |
 | **Gegenereerd** | Door Claude gemaakt toen een script iets nodig had dat er nog niet was (een telefoon, een klaslokaal, een leraar) | `/data/assets/<prop\|set\|character>/<naam>.json` op het volume |
 
-Een gegenereerd asset is een klein JSON-"recept" van low-poly vormen (box, tube,
+Een gegenereerd asset is een klein JSON-"recept" van vormen (box, tube,
 ball, ...) met kleuren, plus optioneel een beweging (bob, spin, sway, pulse). Een
 personage is een "look" (huid, kleren, haar, bril, ...) op hetzelfde lichaam als de
 vaste cast, dus het beweegt net zo. Bij het maken rendert Blender er een preview van:
 `/data/assets/previews/<soort>-<naam>.png`.
+
+De vormen worden getekend in de huidige stijl (`ART_STYLE`): in de remaster-stijl
+worden dezelfde recepten vanzelf fijner gefacetteerd en gedetailleerder, dus bestaande assets en
+cast-looks hoeven niet opnieuw door Claude ontworpen te worden. Na een stijlwissel
+tekent de app bij het opstarten alle previews opnieuw (bijgehouden in
+`/data/assets/previews/.style`); met de hand: `python -m b2a.cli assets preview`
+(zonder naam = alles). Wil je één asset echt rijker laten ontwerpen, gebruik dan
+"rebuild" met een notitie (bijv. "meer details, handgrepen, tweede kleurtint").
 
 ## Hoe het werkt bij een nieuwe Short
 
@@ -27,7 +35,7 @@ vaste cast, dus het beweegt net zo. Bij het maken rendert Blender er een preview
    (`smart_phone` = `smartphone`), of een naam die in de tags staat ("phone" vindt de
    smartphone). Iets dat alleen een woord deelt ("phone booth") telt niet. Nieuwe
    personages worden nooit omgewisseld voor de vaste cast.
-4. Niets gevonden: `ASSET_MODEL` (standaard Sonnet 5.5) ontwerpt het, de vorm wordt
+4. Niets gevonden: `ASSET_MODEL` (standaard Fable 5.2) ontwerpt het, de vorm wordt
    gecontroleerd (max. 48 onderdelen, geldige kleuren en maten) en het wordt
    opgeslagen. Elke volgende Short hergebruikt het.
 5. Maximaal `ASSET_MAX_NEW` (standaard 3) nieuwe assets per Short. `0` = alleen kit
@@ -83,5 +91,5 @@ preview-render). Model en effort zijn ook te kiezen in het dashboard bij
 
 ## Kosten
 
-Een nieuw asset is één Sonnet-aanroep (geschat een paar cent) en ~2 s Blender voor de
+Een nieuw asset is één aanroep van `ASSET_MODEL` (Fable: geschat ~$0,20, Sonnet ~$0,05) en ~2 s Blender voor de
 preview. Hergebruik kost niets. De tokens staan in `meta.json` onder stap `assets`.

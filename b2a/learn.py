@@ -175,6 +175,7 @@ def performance(shorts: list[dict[str, Any]]) -> dict[str, Any]:
         "talk": group(_talk),
         "music": group(lambda m: (m.get("music") or {}).get("mood") if isinstance(m.get("music"), dict) else None),
         "book": group(lambda m: m.get("book")),
+        "art_style": group(lambda m: m.get("art_style")),   # A/B test, see abtest.py
         "best": [pick(m) for m in ranked[:5]],
         "worst": [pick(m) for m in ranked[-5:][::-1]] if len(ranked) > 5 else [],
         "retention": retention(rows),
@@ -221,6 +222,7 @@ def retention(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "hook_type": group(lambda m: m.get("hook_type")),
         "length": group(lambda m: _length(m.get("duration_seconds"))),
         "talk": group(_talk),
+        "art_style": group(lambda m: m.get("art_style")),
         "drops": drops[:10],
         "drops_by_scene": {k: {"drops": len(v), "lost": round(sum(v) / len(v), 1)} for k, v in scene_drops.items()},
         "held_best": [{"hook": m.get("hook"), "hold_3s": _num(m["analytics"]["hold_3s"])} for m in by_hold[:4]],
@@ -238,7 +240,7 @@ def _retention_text(ret: dict[str, Any]) -> list[str]:
              + (f" Half of the viewers are gone by {ret['half_gone_at']:.0f}s: land the key idea before then."
                 if ret.get("half_gone_at") else "")]
     for key, title in (("format", "Watched by format"), ("hook_type", "Watched by hook type"), ("length", "Watched by length"),
-                       ("talk", "Watched: dialogue vs narrator")):
+                       ("talk", "Watched: dialogue vs narrator"), ("art_style", "Watched by art style")):
         groups = [g for g in ret.get(key) or [] if g["name"] != "?"]
         if len(groups) > 1:
             lines.append(f"{title}: " + ", ".join(
@@ -266,7 +268,8 @@ def _numbers_text(perf: dict[str, Any]) -> str:
     lines = [f"Results of our own posted Shorts ({perf['posts']} Shorts, median {perf['median_views']} views). "
              "They are a signal, not a rule: groups with 1 or 2 Shorts can be luck."]
     for key, title in (("format", "By format"), ("hook_type", "By hook type"), ("length", "By length"),
-                       ("talk", "Dialogue vs narrator"), ("music", "By music mood")):
+                       ("talk", "Dialogue vs narrator"), ("music", "By music mood"),
+                       ("art_style", "By art style (A/B test)")):
         groups = [g for g in perf.get(key) or [] if g["name"] != "?"]
         if len(groups) > 1:
             lines.append(f"{title}: " + ", ".join(f"{g['name']} {g['vs_typical']}x ({g['posts']})" for g in groups))

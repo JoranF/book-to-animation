@@ -26,7 +26,8 @@ dat sinds PR #3/#6 daar de Book Shorts maakt, keurt en post. De losse Studio-app
 | --- | --- |
 | `POST /api/shorts/{id}/redo` `{feedback, remember}` | nieuwe versie in de wachtrij (1 tegelijk per Short) |
 | `GET/POST /api/notes`, `DELETE /api/notes/{id}` | vaste notities |
-| `GET /api/learnings` | tekst voor de prompt + cijfers + playbook |
+| `GET /api/learnings` | tekst voor de prompt + cijfers + playbook (ook per `art_style`) |
+| `GET/PUT /api/abtest` `{mode}` | A/B-test van de beeldstijl: stand, cijfers per stijl, winnaar (zie stijl-remaster.md) |
 | `PATCH /api/shorts/{id}/feedback` `{analytics}` | cijfers van het dashboard |
 
 ## Automatisch posten per account (dashboard)

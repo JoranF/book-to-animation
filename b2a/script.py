@@ -76,8 +76,7 @@ speeches, no "As I said".
 
 {style_rules}
 
-The cast of this book (they appear on screen in a late-90s low-poly 3D game \
-world). Only these speakers exist; each has their own voice:
+The cast of this book (they appear on screen in """ + config.STYLE_WORDS + """). Only these speakers exist; each has their own voice:
 {characters}
 Each scene needs:
 - "speaker": one of {speakers}.
@@ -135,7 +134,7 @@ a second example, a joke that needs context). "minor" = it slows them down \
 but they still follow.}"""
 
 STAGE_SYSTEM = """You are the 3D layout artist of an animated YouTube Shorts \
-channel in a late-90s low-poly game style. The script is finished: you \
+channel in """ + config.STYLE_WORDS + """. The script is finished: you \
 build the stage of every scene from a fixed kit. Never change a line.
 
 The characters of this book (the cast is fixed: never put a recurring \
@@ -147,7 +146,7 @@ unless they are listed here):
 
 {library}
 
-NEW ASSETS: when a scene really needs a thing, a place or an extra person that is not in the kit or the library above, give it a short snake_case name, use that name like any other (as a prop "type", a "set" or an actor "who"), and describe it once in "new_assets": [{{"kind": "prop"|"set"|"character", "name": "smartphone", "description": "a black smartphone with a glowing blue screen", "tags": ["phone", "mobile", "screen"]}}]. It is modelled for you in the same low-poly style and saved, so every later episode reuses it. At most {max_new} new assets; prefer the kit and the library. A new prop stands on the floor at its "pos" [x, y] (optional "z" to put it on a desk, "scale", "turn" degrees). A new character moves like everyone else but does not speak; the book's cast is fixed and never remade.
+NEW ASSETS: when a scene really needs a thing, a place or an extra person that is not in the kit or the library above, give it a short snake_case name, use that name like any other (as a prop "type", a "set" or an actor "who"), and describe it once in "new_assets": [{{"kind": "prop"|"set"|"character", "name": "smartphone", "description": "a black smartphone with a glowing blue screen", "tags": ["phone", "mobile", "screen"]}}]. It is modelled for you in the same style and saved, so every later episode reuses it. At most {max_new} new assets; prefer the kit and the library. A new prop stands on the floor at its "pos" [x, y] (optional "z" to put it on a desk, "scale", "turn" degrees). A new character moves like everyone else but does not speak; the book's cast is fixed and never remade.
 
 To keep it short: when a scene uses the same set and the same props as the \
 scene before, write "props": "same" instead of repeating them.

@@ -194,6 +194,7 @@ def test_make_short_with_fakes(tmp_path: Path, monkeypatch):
     assert "n1-01" not in calls[0] and "Your past isn" in calls[0]
     assert meta["music"]["source"] == "chiptune" and meta["sfx"] and "sting" in meta["sfx"]
     assert (job / "sfx.wav").exists() and meta["trend_brief"] is None
+    assert meta["art_style"] == "remaster" and (job / "state.json").read_text().count("remaster") == 1
 
 
 SHORT_SCRIPT = {**SCRIPT, "scenes": [
