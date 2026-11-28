@@ -186,7 +186,7 @@ never stops a Short. Tracks in `assets/music/` still win over both.
 | --- | --- |
 | `ACESTEP_URL` | `http://b2a-acestep:8001` (the compose app, over dokploy-network) |
 | `ACESTEP_API_KEY` | Same random string as in the compose app |
-| `MUSIC_BACKEND` | `auto` (default) or `chiptune` to switch ACE-Step off |
+| `MUSIC_BACKEND` | `auto` (default: ElevenLabs Music when `ELEVENLABS_API_KEY` is set, else ACE-Step, else chiptune), `elevenlabs`, `acestep` or `chiptune` |
 | `MUSIC_PER_MOOD`, `ACESTEP_TIMEOUT` | Library size per mood (4), seconds per track (900) |
 
 The server needs the NVIDIA driver and the NVIDIA Container Toolkit

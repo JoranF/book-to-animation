@@ -115,6 +115,7 @@ def health() -> dict[str, Any]:
     return {"ok": True, "claude_key_set": bool(os.environ.get("ANTHROPIC_API_KEY")),
             "elevenlabs_key_set": bool(os.environ.get("ELEVENLABS_API_KEY")),
             "acestep_url_set": music.acestep_enabled(),
+            "music_backend": music.backend(),
             "scrapecreators_key_set": bool(os.environ.get("SCRAPECREATORS_API_KEY"))}
 
 
