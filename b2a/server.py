@@ -21,6 +21,7 @@ from . import assets, config, learn, music, pipeline, plan as plan_mod, script a
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
+    resume_jobs()
     threading.Thread(target=worker, daemon=True).start()
     yield
 
@@ -30,6 +31,40 @@ security = HTTPBasic()
 jobs: dict[str, dict[str, Any]] = {}
 todo: "queue.Queue[str]" = queue.Queue()
 FILES = {"short.mp4", "thumb.jpg", "script.json", "meta.json"}
+_jobs_lock = threading.Lock()
+
+
+def jobs_file() -> Path:
+    return config.DATA_DIR / "jobs.json"
+
+
+def save_jobs() -> None:
+    """Queued and running jobs are kept on disk, so a deploy or restart doesn't lose them."""
+    with _jobs_lock:
+        active = [j for j in jobs.values() if j["status"] in ("queued", "running")]
+        path = jobs_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(active, indent=1, ensure_ascii=False))
+        tmp.replace(path)
+
+
+def resume_jobs() -> int:
+    """After a restart: put the saved jobs back in the queue, in their old order. A Short that was
+    rendering continues from its state.json (pipeline.make_short picks up an earlier run)."""
+    try:
+        saved = json.loads(jobs_file().read_text())
+    except (OSError, ValueError):
+        return 0
+    n = 0
+    for job in saved if isinstance(saved, list) else []:
+        if not isinstance(job, dict) or not job.get("id") or job["id"] in jobs:
+            continue
+        job.update(status="queued", step="queued (resumed after a restart)")
+        jobs[job["id"]] = job
+        todo.put(job["id"])
+        n += 1
+    return n
 
 
 def auth(credentials: HTTPBasicCredentials = Depends(security)) -> None:
@@ -53,6 +88,7 @@ def worker() -> None:
         job = jobs[short_id]
         try:
             job["status"] = "running"
+            save_jobs()
             settings.apply()          # the models chosen in the dashboard
             pipeline.make_short(job["book"], job["topic"], job["idea"], short_id,
                                 progress=lambda step, job=job: job.update(step=step),
@@ -64,6 +100,7 @@ def worker() -> None:
         except Exception as exc:  # noqa: BLE001 - report every failure to the UI
             traceback.print_exc()
             job.update(status="failed", error=str(exc)[:500])
+        save_jobs()
 
 
 def short_path(short_id: str, name: str) -> Path:
@@ -141,6 +178,7 @@ def create_short(body: NewShort) -> dict[str, Any]:
         raise HTTPException(422, "Give an episode or a topic")
     short_id = pipeline.new_id(f"{data['episode']}-{data['topic']}" if data["episode"] else data["topic"])
     jobs[short_id] = {"id": short_id, "status": "queued", "step": "queued", **data}
+    save_jobs()
     todo.put(short_id)
     return jobs[short_id]
 
@@ -236,6 +274,7 @@ def redo_short(short_id: str, body: Redo) -> dict[str, Any]:
     jobs[new_id] = {"id": new_id, "status": "queued", "step": "queued", "book": meta["book"],
                     "episode": meta.get("episode") or "", "topic": meta.get("topic") or meta.get("title") or "",
                     "idea": meta.get("idea") or "", "redo_of": meta["id"], "feedback": body.feedback.strip()}
+    save_jobs()
     todo.put(new_id)
     return jobs[new_id]
 
