@@ -118,13 +118,21 @@ def speaker_of(scene: dict[str, Any]) -> str:
     return speaker if speaker in config.SPEAKERS else "narrator"
 
 
+LEVEL_LINE = ("aresample=44100,"
+              "acompressor=threshold=-24dB:ratio=3:attack=8:release=150:makeup=2,"
+              "loudnorm=I=-18:TP=-2:LRA=5,aresample=44100")
+
+
 def join_parts(parts: list[Path], gap: float | list[float], audio: Path) -> Path:
     """Glue the per-scene recordings together with a short pause in between."""
     inputs: list[str] = []
     for part in parts:
         inputs += ["-i", str(part)]
     gaps = gap if isinstance(gap, list) else [gap] * len(parts)
-    chain = "".join(f"[{i}:a]apad=pad_dur={gaps[i]}[a{i}];" for i in range(len(parts)))
+    # Every line is brought to the same loudness first (a gentle compressor
+    # for the peaks inside a line, then loudnorm), so a whispered line and an
+    # excited one sit at one talking level instead of quiet, then shouting.
+    chain = "".join(f"[{i}:a]{LEVEL_LINE},apad=pad_dur={gaps[i]}[a{i}];" for i in range(len(parts)))
     chain += "".join(f"[a{i}]" for i in range(len(parts))) + f"concat=n={len(parts)}:v=0:a=1[a]"
     proc = subprocess.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", *inputs,
                            "-filter_complex", chain, "-map", "[a]", str(audio)],
@@ -162,6 +170,22 @@ def voice_piper(script: dict[str, Any], out_dir: Path, audio_duration: Callable[
 # --- ElevenLabs (own key) -----------------------------------------------------
 
 TAG = re.compile(r"\s*\[[^\]\n]{1,40}\]\s*")
+
+
+# Tags that make the voice model yell or scream. A line keeps its emotion
+# through the words; these tags only made the volume jump.
+LOUD_TAGS = re.compile(r"\[\s*(shout\w*|yell\w*|scream\w*|loud\w*|angrily shouting|exclaim\w*)\s*\]",
+                       re.I)
+CAPS_WORD = re.compile(r"\b[A-Z]{4,}\b")    # 4+ letters: shouting, not an acronym like CEO
+
+
+def calm_voice_text(text: str) -> str:
+    """The text the acting voice model gets, without what makes it shout:
+    shouting tags, WORDS IN CAPITALS (read as yelling) and stacked !!!"""
+    text = LOUD_TAGS.sub(" ", text)
+    text = CAPS_WORD.sub(lambda m: m.group(0).capitalize(), text)
+    text = re.sub(r"!{2,}", "!", text)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def strip_tags(text: str) -> str:
@@ -210,7 +234,7 @@ def _elevenlabs_run(script: dict[str, Any], out_dir: Path, audio_duration: Calla
             "stability": config.ELEVENLABS_STABILITY, "similarity_boost": 0.75}}
         if acts(model):
             # The acting model gets the line with its delivery tags and pauses.
-            body["text"] = (scene.get("voice_text") or text).strip()
+            body["text"] = calm_voice_text(scene.get("voice_text") or text) or text
         else:
             body["text"] = text
             # Neighbouring lines keep the melody natural across scene cuts.

@@ -113,3 +113,20 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   bij het maken van een Short: de 3D-regie vraagt tot 32k tokens, en de Anthropic SDK
   weigert dan een gewone (niet-streamende) aanroep. `b2a/llm.py` streamt nu altijd
   (`messages.stream` + `get_final_message`), voor alle Claude-stappen.
+
+## 28-11-2026: rustigere stem, geen losse blokjes, 413 bij posten
+
+- Joran: "de voice-over komt soms niet natuurlijk over, dan zacht dan ineens schreeuwen".
+  Oorzaak: tags als `[whispers]` en `[shouts]` in de regels, stabiliteit 0.4, en elke regel
+  kwam met zijn eigen volume binnen. Nu: elke regel wordt los genormaliseerd (compressor +
+  loudnorm, `b2a/voice.py`), schreeuw-tags/HOOFDLETTERS/"!!" worden eruit gehaald voordat de
+  tekst naar ElevenLabs gaat, de scriptschrijver krijgt die tags niet meer aangeboden en moet
+  op gewoon praatvolume schrijven, en `ELEVENLABS_STABILITY` staat standaard op 0.5.
+- Joran: "in de animatie komen er soms blokjes voor". Oorzaak: de 3D-regie gebruikte de
+  gloeiende `cube`-prop als symbool (bv. vier woorden die in de lucht zweven) en zette props
+  in de lucht ("telefoon in de hand"). `cube` is uit de kit en wordt uit oude stages
+  gehaald; props boven bureauhoogte gaan op het bureau of de grond; de regie krijgt de regel
+  dat niets zweeft en ideeën niet als vormen getoond worden.
+- 413 "Payload Too Large" bij automatisch posten: opgelost in stream-clipper (upload over het
+  interne netwerk, anders eerst kleiner maken). Zie [problemen-oplossen.md](problemen-oplossen.md).
+
