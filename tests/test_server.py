@@ -112,7 +112,15 @@ def test_models_per_step_can_be_chosen_in_the_dashboard(monkeypatch, tmp_path):
 
     back = client.put("/api/settings/models", auth=ME, json={"reset": True}).json()
     assert config.STAGE_MODEL == settings.DEFAULTS["STAGE_MODEL"] and back["clarity_min"] == settings.DEFAULTS["CLARITY_MIN"]
-    assert "Claude models per step" in client.get("/", auth=ME).text
+    assert "Models per step (Claude and voice)" in client.get("/", auth=ME).text
+
+    # the voice model is chosen in the same form
+    assert client.get("/api/settings/models", auth=ME).json()["voice"]["model"] == "eleven_v4"
+    picked = client.put("/api/settings/models", auth=ME, json={"voice": {"model": "eleven_v3"}}).json()
+    assert picked["voice"]["model"] == "eleven_v3" and config.ELEVENLABS_MODEL == "eleven_v3"
+    assert client.put("/api/settings/models", auth=ME, json={"voice": {"model": "eleven_v9"}}).status_code == 422
+    client.put("/api/settings/models", auth=ME, json={"reset": True})
+    assert config.ELEVENLABS_MODEL == "eleven_v4"
 
 
 def test_queued_and_running_jobs_survive_a_restart(monkeypatch, tmp_path):

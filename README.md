@@ -20,7 +20,7 @@ Philosopher and the Youth as recurring characters.
 | 4. Edit | Cuts on the voice, CRT look, word-by-word captions, chiptune music composed in code, loudness | FFmpeg |
 
 Because the pictures and the music are made on our own server, a Short only
-costs the script (Claude) and the voice (ElevenLabs): roughly $0.20 to $0.25,
+costs the script (Claude) and the voice (ElevenLabs, about 550-800 credits on Eleven v4): roughly $0.20 to $0.25,
 or nothing with the free voice and a ready-made script. The script is written
 in steps: the lines on `SCRIPT_MODEL` (Opus), free checks plus a clarity check on
 `CHECK_MODEL` (a score under `CLARITY_MIN` or any "major" problem sends the lines

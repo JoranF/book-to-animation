@@ -1,4 +1,5 @@
-"""Which Claude model (and effort) does which step, changeable from the dashboard.
+"""Which Claude model (and effort) does which step, and which ElevenLabs voice model
+speaks the lines, changeable from the dashboard.
 
 The environment variables in config.py are the defaults. Choices made in the
 web front are saved in DATA_DIR/model_settings.json and win over them; apply()
@@ -35,6 +36,7 @@ EFFORTS = ["low", "medium", "high", "xhigh", "max"]
 # The values from the environment, before anything from the dashboard.
 DEFAULTS: dict[str, Any] = {attr: getattr(config, attr) for _, m, e, _ in STEPS.values() for attr in (m, e)}
 DEFAULTS["CLARITY_MIN"] = config.CLARITY_MIN
+DEFAULTS["ELEVENLABS_MODEL"] = config.ELEVENLABS_MODEL
 
 
 def _path():
@@ -58,6 +60,8 @@ def apply() -> None:
         effort = step.get("effort")
         setattr(config, model_attr, model if model in MODELS else DEFAULTS[model_attr])
         setattr(config, effort_attr, effort if effort in EFFORTS else DEFAULTS[effort_attr])
+    voice = (data.get("voice") or {}).get("model")
+    config.ELEVENLABS_MODEL = voice if voice in config.ELEVENLABS_MODELS else DEFAULTS["ELEVENLABS_MODEL"]
     minimum = data.get("clarity_min")
     config.CLARITY_MIN = minimum if isinstance(minimum, int) and 0 <= minimum <= 10 else DEFAULTS["CLARITY_MIN"]
 
@@ -72,8 +76,13 @@ def view() -> dict[str, Any]:
                       "default_model": DEFAULTS[model_attr], "default_effort": DEFAULTS[effort_attr]})
     models = [{"id": m, "name": name, "price_in": config.model_price(m)[0], "price_out": config.model_price(m)[1]}
               for m, name in MODELS.items()]
+    usd = config.PRICES["tts_per_1k_chars"]
+    voice_models = [{"id": m, "name": name, "credits_per_char": per_char, "usd_per_1k_chars": round(per_char * usd, 3)}
+                    for m, (name, per_char) in config.ELEVENLABS_MODELS.items()]
     return {"steps": steps, "models": models, "efforts": EFFORTS,
-            "clarity_min": config.CLARITY_MIN, "default_clarity_min": DEFAULTS["CLARITY_MIN"]}
+            "clarity_min": config.CLARITY_MIN, "default_clarity_min": DEFAULTS["CLARITY_MIN"],
+            "voice": {"model": config.ELEVENLABS_MODEL, "default_model": DEFAULTS["ELEVENLABS_MODEL"],
+                      "fallback_model": config.ELEVENLABS_FALLBACK_MODEL, "models": voice_models}}
 
 
 def save(body: dict[str, Any]) -> dict[str, Any]:
@@ -95,6 +104,12 @@ def save(body: dict[str, Any]) -> dict[str, Any]:
         if effort is not None and effort not in EFFORTS:
             raise ValueError(f"{key}: unknown effort '{effort}', choose from {EFFORTS}")
         data[key] = {**(data.get(key) or {}), **{k: v for k, v in (("model", model), ("effort", effort)) if v}}
+    if "voice" in body:
+        voice = body["voice"]
+        model = voice.get("model") if isinstance(voice, dict) else voice
+        if model not in config.ELEVENLABS_MODELS:
+            raise ValueError(f"voice: unknown model '{model}', choose from {list(config.ELEVENLABS_MODELS)}")
+        data["voice"] = {"model": model}
     if "clarity_min" in body:
         try:
             minimum = int(body["clarity_min"])
