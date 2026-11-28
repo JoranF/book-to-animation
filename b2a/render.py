@@ -178,8 +178,15 @@ def render(scenes: list[dict[str, Path | None]], times: list[tuple[float, float]
         beds.append(f"[{2 + len(beds) + 1}:a]aresample=48000,apad[fx]")
         labels.append("[fx]")
     if beds:
+        voice_in = "[2:a]aresample=48000,apad[vo]"
+        if music and config.MUSIC_DUCK > 0:
+            # the music dips while somebody talks and comes back up in the pauses
+            voice_in = "[2:a]aresample=48000,apad,asplit=2[vo][key]"
+            beds[0] = beds[0].replace("[mu]", "[mu_raw]") + (
+                f";[mu_raw][key]sidechaincompress=threshold=0.03:ratio={config.MUSIC_DUCK:g}"
+                ":attack=15:release=350:makeup=1[mu]")
         audio = (
-            "[2:a]aresample=48000,apad[vo];" + ";".join(beds) + ";"
+            voice_in + ";" + ";".join(beds) + ";"
             f"[vo]{''.join(labels)}amix=inputs={1 + len(labels)}:duration=first:normalize=0,{fade},"
             "loudnorm=I=-14:TP=-1.5:LRA=11[a]"
         )

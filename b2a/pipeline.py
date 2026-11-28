@@ -136,7 +136,7 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         state["llm"] = merged
         _save(job / "state.json", state)
     music, music_info = visuals.make_music(job, total, short_id, script.get("music_mood"))
-    effects, sfx_used = sfx.make_track(script, times, total, job / "sfx.wav", short_id)
+    effects, sfx_used = sfx.make_track(script, times, total, job / "sfx.wav", short_id, words)
 
     progress("render")
     video = render.render(scenes, times, voice, words, music, job / "work", job / "short.mp4",
@@ -175,6 +175,7 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         # creative choices, so the analytics loop can compare them later
         "music": music_info,
         "sfx": sorted(set(sfx_used)),
+        "sfx_source": sfx.backend() if sfx_used else None,
         "trend_brief": state.get("trend_brief"),
         "redo_of": redo_of,
         "feedback": feedback or None,
