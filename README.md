@@ -1,5 +1,7 @@
 # book-to-animation
 
+> **Documentatie (NL):** zie [docs/](docs/README.md) voor architectuur, opzetten op Dokploy, problemen oplossen, logboek en overdracht.
+
 Turns an idea from a philosophy book into a finished vertical YouTube Short
 (9:16, 30 to 60 seconds, English) that looks like a late-90s low-poly 3D
 console game on an old TV. First book: *The Courage to Be Disliked*, with the
@@ -18,10 +20,19 @@ Philosopher and the Youth as recurring characters.
 | 4. Edit | Cuts on the voice, CRT look, word-by-word captions, chiptune music composed in code, loudness | FFmpeg |
 
 Because the pictures and the music are made on our own server, a Short only
-costs the script (Claude) and the voice (ElevenLabs): roughly $0.10 to $0.40,
-or nothing with the free voice and a ready-made script. `meta.json` stores an
-estimate per Short (the prices behind it are assumptions, see `.env.example`).
+costs the script (Claude) and the voice (ElevenLabs): roughly $0.20 to $0.25,
+or nothing with the free voice and a ready-made script. The script is written
+in steps: the dialogue on `SCRIPT_MODEL` (Opus), a clarity check on
+`CHECK_MODEL` and the 3D staging on `STAGE_MODEL` (both Sonnet). `meta.json`
+stores the cost per step (`cost_breakdown_usd`); the voice price is an
+assumption, see `.env.example`.
 Rendering takes roughly 6 to 10 minutes on 4 CPU cores, no GPU needed.
+
+Characters, props and sets are kept in an asset library (`b2a/assets.py`):
+the fixed kit in code plus assets Claude makes (`ASSET_MODEL`) when a script
+needs something new. They are saved in `DATA_DIR/assets`, reused by name and
+tags, and can be marked for rebuild; the youth and the philosopher are locked.
+See `docs/asset-library.md` (Dutch), `/api/assets` and `python -m b2a.cli assets`.
 
 ### Episodes
 
@@ -31,6 +42,18 @@ own, and one of six formats (myth_buster, mini_story, one_question, dialogue,
 challenge, reframe). "Next" takes the first episode without a Short and lets
 the chapters take turns. The script writer also gets the hooks of the last 15
 Shorts and is told to build this one differently. A free topic still works.
+
+### Books
+
+Nine books have a plan: *The Courage to Be Disliked* (45 episodes) and eight
+public-domain classics, about 15 episodes each: *Meditations* (Marcus
+Aurelius), *On the Shortness of Life* (Seneca), *The Enchiridion*
+(Epictetus), *The Prince* (Machiavelli), *The Art of War* (Sun Tzu), *Beyond
+Good and Evil* (Nietzsche), *The Wisdom of Life* (Schopenhauer) and *Habit*
+(William James). Public-domain books carry no takedown risk, modern ones do.
+`GET /api/books` lists them with how many episodes are made. `POST
+/api/shorts` with `"book": "auto"` picks the book with the fewest Shorts that
+still has episodes left, so an autopilot takes turns between books.
 
 For a new book: add `books/<slug>/book.json`, run
 `python -m b2a.cli plan --book <slug>`, read the plan through and commit it.
@@ -59,8 +82,28 @@ generated images. A scene is plain data:
 
 `b2a/stage.py` lists everything a scene may use (7 sets, 4 kinds of people,
 21 movements, 23 props, 6 camera moves) and is the manual the script writer
-gets. `b2a/world.py` holds the shapes and movements. New sets, props or
-movements are added in both files.
+gets. `b2a/world.py` holds the shapes. New sets, props or movements are
+added in `stage.py` and in `world.py` (sets, props) or `motion.py` (movements).
+
+### How the characters move (pose to pose)
+
+`b2a/motion.py` animates like a key-pose animator instead of looping sine
+waves. Every action is a short sequence of strong key poses from a library of
+about 40 (hand on chest, palms up, finger raised, hands on hips, arms crossed,
+hand to chin...). The inbetweens use easing that fits the move: slow in and
+out, a snap with a small overshoot for a gesture stroke, a heavy drop for a
+slump. Big moves get anticipation (a dip before a jump, the arm pulled back
+before a point), the head and forearms drag a few frames behind the body
+(overlap and follow-through), and held poses keep breathing and drifting
+(moving holds). Arms, weight shifts and glances run on separate layers.
+
+Which poses, in what order and on which hand is a seeded choice per shot, so
+a `talk` in the close-up and in the two-shot never look the same. The
+speaker's gesture strokes and head nods land on stressed words, taken from the
+voice's word timings. The mood sets the energy: angry is fast and big, sad is
+slow and small with the head down. The philosopher keeps his cane hand low and
+gestures with the other one, except when he points with the cane. An actor
+can also play several actions in one shot: `"actions": ["talk", "shrug"]`.
 
 ## Run it
 

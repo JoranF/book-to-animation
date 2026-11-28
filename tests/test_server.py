@@ -51,3 +51,82 @@ def test_items_contract_for_the_dashboard(monkeypatch, tmp_path):
     assert sent.json()["item"]["status"] == "posted"
     assert json.loads((job / "meta.json").read_text())["posts"][0]["channels"][0]["id"] == "yt1"
     assert client.post("/api/items/nope/sent", auth=ME, json={}).status_code == 404
+
+
+def test_every_book_plan_is_valid():
+    from b2a import plan, script
+
+    slugs = server.all_books()
+    assert len(slugs) >= 9 and "meditations" in slugs and "courage-to-be-disliked" in slugs
+    seen = set()
+    for slug in slugs:
+        book = script.load_book(slug)
+        assert book["slug"] == slug and set(book["characters"]) == {"philosopher", "youth"}
+        eps = plan.episodes(slug)
+        assert len(eps) >= 14
+        for ep in eps:
+            assert ep["format"] in plan.FORMATS and ep["hook"] and ep["angle"]
+            assert len(ep["hook"].split()) <= 14
+            assert (slug, ep["id"]) not in seen
+            seen.add((slug, ep["id"]))
+
+
+def test_books_list_and_auto_rotation(monkeypatch, tmp_path):
+    from b2a import plan
+
+    monkeypatch.setenv("APP_PASSWORD", "secret")
+    monkeypatch.setattr(server.config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(server.todo, "put", lambda _id: None)    # no real render
+    monkeypatch.setattr(server, "jobs", {})
+    client = TestClient(server.app)
+    books = client.get("/api/books", auth=ME).json()["books"]
+    assert {b["slug"] for b in books} == set(server.all_books()) and all(b["made"] == 0 for b in books)
+    picked = [client.post("/api/shorts", auth=ME, json={"book": "auto"}).json()["book"] for _ in range(3)]
+    assert len(set(picked)) == 3                                 # takes turns between books
+    shorts = [{"book": "art-of-war", "episode": ep["id"]} for ep in plan.episodes("art-of-war")]
+    assert plan.next_book(["art-of-war", "meditations"], shorts) == "meditations"
+
+
+def test_models_per_step_can_be_chosen_in_the_dashboard(monkeypatch, tmp_path):
+    from b2a import config, settings
+
+    monkeypatch.setenv("APP_PASSWORD", "secret")
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    for attr in settings.DEFAULTS:              # restore whatever apply() changes
+        monkeypatch.setattr(config, attr, getattr(config, attr))
+    client = TestClient(server.app)
+    view = client.get("/api/settings/models", auth=ME).json()
+    assert [s["key"] for s in view["steps"]] == ["script", "staging", "clarity", "assets", "analysis"]
+    assert {m["id"] for m in view["models"]} >= {"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}
+    staging = next(s for s in view["steps"] if s["key"] == "staging")
+    assert staging["model"] == staging["default_model"] == settings.DEFAULTS["STAGE_MODEL"]
+
+    saved = client.put("/api/settings/models", auth=ME,
+                       json={"staging": {"model": "claude-haiku-5-5", "effort": "low"}, "clarity_min": 0}).json()
+    staging = next(s for s in saved["steps"] if s["key"] == "staging")
+    assert staging["model"] == "claude-haiku-5-5" and saved["clarity_min"] == 0
+    assert config.STAGE_MODEL == "claude-haiku-5-5" and config.STAGE_EFFORT == "low" and config.CLARITY_MIN == 0
+    assert config.SCRIPT_MODEL == settings.DEFAULTS["SCRIPT_MODEL"]       # untouched step keeps its value
+    assert client.put("/api/settings/models", auth=ME, json={"script": {"model": "gpt-9"}}).status_code == 422
+    assert client.put("/api/settings/models", auth=ME, json={"clarity_min": 11}).status_code == 422
+
+    back = client.put("/api/settings/models", auth=ME, json={"reset": True}).json()
+    assert config.STAGE_MODEL == settings.DEFAULTS["STAGE_MODEL"] and back["clarity_min"] == settings.DEFAULTS["CLARITY_MIN"]
+    assert "Claude models per step" in client.get("/", auth=ME).text
+
+
+def test_queued_and_running_jobs_survive_a_restart(monkeypatch, tmp_path):
+    monkeypatch.setenv("APP_PASSWORD", "secret")
+    monkeypatch.setattr(server.config, "DATA_DIR", tmp_path)
+    queued = []
+    monkeypatch.setattr(server.todo, "put", queued.append)       # no real render
+    monkeypatch.setattr(server, "jobs", {})
+    client = TestClient(server.app)
+    job = client.post("/api/shorts", auth=ME, json={"book": "meditations", "episode": "next"}).json()
+    server.jobs[job["id"]]["status"] = "running"                 # the deploy hits mid-render
+    server.save_jobs()
+    monkeypatch.setattr(server, "jobs", {})                      # the app restarts
+    queued.clear()
+    assert server.resume_jobs() == 1
+    assert queued == [job["id"]] and server.jobs[job["id"]]["status"] == "queued"
+    assert server.jobs[job["id"]]["episode"] == job["episode"]

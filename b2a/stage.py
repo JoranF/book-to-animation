@@ -57,6 +57,13 @@ forward), "stop" (raises a hand), "point" (optional "sweep": degrees), "point_vi
 "paint", "arms_crossed" (shakes head, taps foot), "whisper" ("lean": 1 or -1),
 "arms_up" (relief, joy), "nod", "talk" (explains with both hands), "shrug",
 "shake_head", "facepalm", "startle" (jumps in surprise), "laugh".
+- optional "actions": [ACTION, ACTION, ...] plays several actions one after the
+  other within the scene instead of one (e.g. ["talk", "point", "shrug"] or
+  ["startle", "arms_crossed"]), optional "at": [seconds...] when each next one
+  starts. Use it to make a shot change as the line goes on; walk and trudge
+  cannot be in a list. Every action is acted out with key poses (hand on chest,
+  palms up, finger raised...) chosen fresh per shot, so the same action never
+  looks the same twice, and the speaker's gestures land on stressed words.
 - optional "look_at": "youth"|"philosopher"|"father" or [x, y]: turns the actor
   toward that person or point (use it instead of "face" when two people talk).
 - The actor who speaks the scene's line gets a moving mouth automatically.
@@ -113,15 +120,27 @@ def _where(ref: Any, actors: list[dict[str, Any]], what: str) -> list[float]:
     return list(ref)
 
 
-def validate(stage: Any) -> dict[str, Any]:
-    """Raise ValueError with a clear message when a stage uses unknown parts."""
+def validate(stage: Any, library: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Raise ValueError with a clear message when a stage uses unknown parts.
+    `library` is assets.known(): the kit plus everything in the asset library."""
+    if library is None:
+        from . import assets
+        library = assets.known()
+    sets = sorted(set(SETS) | library["set"])
+    props = sorted(set(PROPS) | library["prop"])
+    who = sorted(set(WHO) | library["character"])
+    heights = {**HEIGHTS, **library.get("heights", {})}
     if not isinstance(stage, dict):
         raise ValueError("stage must be an object")
-    if stage.get("set") not in SETS:
-        raise ValueError(f"unknown set '{stage.get('set')}', choose from {SETS}")
-    for prop in stage.setdefault("props", []):
-        if prop.get("type") not in PROPS:
-            raise ValueError(f"unknown prop type '{prop.get('type')}', choose from {PROPS}")
+    if stage.get("set") not in sets:
+        raise ValueError(f"unknown set '{stage.get('set')}', choose from {sets} or add it to new_assets")
+    if not isinstance(stage.setdefault("props", []), list):
+        raise ValueError("props must be a list")
+    for prop in stage["props"]:
+        if not isinstance(prop, dict):
+            raise ValueError("every prop must be an object")
+        if prop.get("type") not in props:
+            raise ValueError(f"unknown prop type '{prop.get('type')}', choose from {props} or add it to new_assets")
         if prop["type"] == "path":
             _vec(prop.get("from"), (2,), "path.from")
             _vec(prop.get("to"), (2,), "path.to")
@@ -137,10 +156,23 @@ def validate(stage: Any) -> dict[str, Any]:
     if len(actors) > 8:
         raise ValueError("at most 8 actors per scene")
     for actor in actors:
-        if actor.get("who") not in WHO:
-            raise ValueError(f"unknown actor '{actor.get('who')}', choose from {WHO}")
+        if actor.get("who") not in who:
+            raise ValueError(f"unknown actor '{actor.get('who')}', choose from {who} or add it to new_assets")
         if actor.setdefault("action", "idle") not in ACTIONS:
             raise ValueError(f"unknown action '{actor['action']}', choose from {ACTIONS}")
+        if "actions" in actor:
+            chain = actor["actions"]
+            if not isinstance(chain, list) or not 1 <= len(chain) <= 4:
+                raise ValueError("actor.actions must be a list of 1 to 4 actions")
+            for name in chain:
+                if name not in ACTIONS or name in ("walk", "trudge"):
+                    raise ValueError(f"actor.actions: '{name}' is not allowed, choose from "
+                                     f"{[a for a in ACTIONS if a not in ('walk', 'trudge')]}")
+            if actor["action"] in ("walk", "trudge"):
+                raise ValueError("an actor that walks cannot also have 'actions'")
+            actor["action"] = chain[0]
+            if "at" in actor:
+                _vec(actor["at"], tuple(range(1, 5)), "actor.at")
         if actor.get("mood") is not None and actor["mood"] not in MOODS:
             raise ValueError(f"unknown mood '{actor['mood']}', choose from {MOODS}")
         _vec(actor.setdefault("pos", [0, 0]), (2, 3), "actor.pos")
@@ -157,10 +189,9 @@ def validate(stage: Any) -> dict[str, Any]:
             raise ValueError("actor.carry can only be 'big_backpack'")
     camera = stage.setdefault("camera", {})
     if "focus" in camera and "target" not in camera:
-        who = camera["focus"]
-        point = _where(who, actors, "camera.focus")
+        point = _where(camera["focus"], actors, "camera.focus")
         base = point[2] if len(point) > 2 else 0.0
-        camera["target"] = [point[0], point[1], round(base + HEIGHTS.get(who, 1.6) * 0.72, 2)]
+        camera["target"] = [point[0], point[1], round(base + heights.get(camera["focus"], 1.6) * 0.72, 2)]
         camera.setdefault("dist", 2.3)
         camera.setdefault("height", camera["target"][2] + 0.25)
     if camera.setdefault("move", "push_in") not in CAMERA_MOVES:

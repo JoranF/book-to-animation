@@ -17,10 +17,11 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
-from . import config, music, pipeline, plan as plan_mod, script as script_mod, trends
+from . import assets, config, learn, music, pipeline, plan as plan_mod, script as script_mod, settings, trends
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
+    resume_jobs()
     threading.Thread(target=worker, daemon=True).start()
     yield
 
@@ -30,6 +31,40 @@ security = HTTPBasic()
 jobs: dict[str, dict[str, Any]] = {}
 todo: "queue.Queue[str]" = queue.Queue()
 FILES = {"short.mp4", "thumb.jpg", "script.json", "meta.json"}
+_jobs_lock = threading.Lock()
+
+
+def jobs_file() -> Path:
+    return config.DATA_DIR / "jobs.json"
+
+
+def save_jobs() -> None:
+    """Queued and running jobs are kept on disk, so a deploy or restart doesn't lose them."""
+    with _jobs_lock:
+        active = [j for j in jobs.values() if j["status"] in ("queued", "running")]
+        path = jobs_file()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(active, indent=1, ensure_ascii=False))
+        tmp.replace(path)
+
+
+def resume_jobs() -> int:
+    """After a restart: put the saved jobs back in the queue, in their old order. A Short that was
+    rendering continues from its state.json (pipeline.make_short picks up an earlier run)."""
+    try:
+        saved = json.loads(jobs_file().read_text())
+    except (OSError, ValueError):
+        return 0
+    n = 0
+    for job in saved if isinstance(saved, list) else []:
+        if not isinstance(job, dict) or not job.get("id") or job["id"] in jobs:
+            continue
+        job.update(status="queued", step="queued (resumed after a restart)")
+        jobs[job["id"]] = job
+        todo.put(job["id"])
+        n += 1
+    return n
 
 
 def auth(credentials: HTTPBasicCredentials = Depends(security)) -> None:
@@ -40,7 +75,7 @@ def auth(credentials: HTTPBasicCredentials = Depends(security)) -> None:
 
 
 class NewShort(BaseModel):
-    book: str = "courage-to-be-disliked"
+    book: str = Field(default="courage-to-be-disliked", max_length=80)   # a slug, or "auto"
     episode: str = Field(default="", max_length=40)   # id from the plan, or "next"
     topic: str = Field(default="", max_length=200)   # free topic when no episode
     idea: str = Field(default="", max_length=1000)
@@ -53,13 +88,19 @@ def worker() -> None:
         job = jobs[short_id]
         try:
             job["status"] = "running"
+            save_jobs()
+            settings.apply()          # the models chosen in the dashboard
             pipeline.make_short(job["book"], job["topic"], job["idea"], short_id,
                                 progress=lambda step, job=job: job.update(step=step),
-                                episode_id=job["episode"] or None)
+                                episode_id=job["episode"] or None,
+                                redo_of=job.get("redo_of"), feedback=job.get("feedback") or "")
             job["status"] = "done"
+            if job.get("redo_of"):
+                replaced(job["redo_of"], short_id)
         except Exception as exc:  # noqa: BLE001 - report every failure to the UI
             traceback.print_exc()
             job.update(status="failed", error=str(exc)[:500])
+        save_jobs()
 
 
 def short_path(short_id: str, name: str) -> Path:
@@ -81,6 +122,7 @@ trend_runs: dict[str, dict[str, Any]] = {}
 
 def _run_trends(book: str) -> None:
     try:
+        settings.apply()
         result = trends.run(book)
         trend_runs[book] = {"status": "done", "date": result["date"]}
     except Exception as exc:  # noqa: BLE001 - shown in the API
@@ -111,6 +153,13 @@ def get_trends(book: str = "courage-to-be-disliked") -> dict[str, Any]:
 
 @app.post("/api/shorts", dependencies=[Depends(auth)])
 def create_short(body: NewShort) -> dict[str, Any]:
+    if body.book == "auto":                      # rotate over every book that has episodes left
+        busy = [j["book"] for j in jobs.values() if j["status"] in ("queued", "running")]
+        try:
+            body.book = plan_mod.next_book(all_books(), pipeline.list_shorts(), busy)
+        except KeyError as exc:
+            raise HTTPException(404, str(exc.args[0])) from exc
+        body.episode = body.episode or "next"
     try:
         script_mod.load_book(body.book)
     except FileNotFoundError as exc:
@@ -129,8 +178,26 @@ def create_short(body: NewShort) -> dict[str, Any]:
         raise HTTPException(422, "Give an episode or a topic")
     short_id = pipeline.new_id(f"{data['episode']}-{data['topic']}" if data["episode"] else data["topic"])
     jobs[short_id] = {"id": short_id, "status": "queued", "step": "queued", **data}
+    save_jobs()
     todo.put(short_id)
     return jobs[short_id]
+
+
+def all_books() -> list[str]:
+    return [p.parent.name for p in sorted(config.BOOKS_DIR.glob("*/book.json"))]
+
+
+@app.get("/api/books", dependencies=[Depends(auth)])
+def get_books() -> dict[str, Any]:
+    """Every book with a plan, and how many of its episodes already have a Short."""
+    out = []
+    for slug in all_books():
+        book = script_mod.load_book(slug)
+        made = pipeline.made_episodes(slug)
+        eps = plan_mod.episodes(slug)
+        out.append({"slug": slug, "title": book["title"], "authors": book.get("authors", ""),
+                    "episodes": len(eps), "made": sum(ep["id"] in made for ep in eps)})
+    return {"books": out}
 
 
 @app.get("/api/episodes", dependencies=[Depends(auth)])
@@ -166,15 +233,215 @@ class Feedback(BaseModel):
 
 @app.patch("/api/shorts/{short_id}/feedback", dependencies=[Depends(auth)])
 def update_feedback(short_id: str, body: Feedback) -> dict[str, Any]:
-    """Feedback loop: store YouTube id and numbers next to hook, topic and length."""
-    path = short_path(short_id, "meta.json")
-    if not path.exists():
-        raise HTTPException(404, "Unknown Short")
-    meta = json.loads(path.read_text())
-    meta["youtube"].update(body.youtube)
-    meta["analytics"].update(body.analytics)
+    """Feedback loop: the dashboard reports the platform numbers of a posted Short every hour;
+    they are kept next to its creative choices and steer the next scripts (learn.py)."""
+    path, meta = _meta(short_id)
+    meta.setdefault("youtube", {}).update(body.youtube)
+    meta.setdefault("analytics", {}).update(body.analytics)
     path.write_text(json.dumps(meta, indent=2, ensure_ascii=False))
+    if body.analytics:
+        learn.refresh_in_background(pipeline.list_shorts)
     return meta
+
+
+class Redo(BaseModel):
+    feedback: str = Field(min_length=3, max_length=2000)
+    remember: bool = True          # also a note for every future Short
+
+
+def replaced(old_id: str, new_id: str) -> None:
+    """The redo is done: the old version points to it, and leaves the queue unless it was posted."""
+    try:
+        path, meta = _meta(old_id)
+    except HTTPException:
+        return
+    meta["redone_as"] = new_id
+    if meta.get("review", "pending") != "posted":
+        meta["review"] = "rejected"
+    path.write_text(json.dumps(meta, indent=2, ensure_ascii=False))
+
+
+@app.post("/api/shorts/{short_id}/redo", dependencies=[Depends(auth)])
+def redo_short(short_id: str, body: Redo) -> dict[str, Any]:
+    """Make a new version of a Short with the owner's feedback (new id; the old one is kept)."""
+    _, meta = _meta(short_id)
+    for job in jobs.values():
+        if job.get("redo_of") == meta["id"] and job["status"] in ("queued", "running"):
+            return job                                  # already being redone
+    if body.remember:
+        learn.add_note(body.feedback, source=f"redo of {meta.get('episode') or meta['id']}")
+    new_id = pipeline.new_id(f"{meta.get('episode') or ''}-{meta.get('topic') or 'redo'}")
+    jobs[new_id] = {"id": new_id, "status": "queued", "step": "queued", "book": meta["book"],
+                    "episode": meta.get("episode") or "", "topic": meta.get("topic") or meta.get("title") or "",
+                    "idea": meta.get("idea") or "", "redo_of": meta["id"], "feedback": body.feedback.strip()}
+    save_jobs()
+    todo.put(new_id)
+    return jobs[new_id]
+
+
+class Note(BaseModel):
+    text: str = Field(min_length=3, max_length=1000)
+
+
+@app.get("/api/notes", dependencies=[Depends(auth)])
+def get_notes() -> dict[str, Any]:
+    return {"notes": learn.notes()}
+
+
+@app.post("/api/notes", dependencies=[Depends(auth)])
+def post_note(body: Note) -> dict[str, Any]:
+    try:
+        return {"notes": learn.add_note(body.text, source="note")}
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@app.delete("/api/notes/{note_id}", dependencies=[Depends(auth)])
+def remove_note(note_id: str) -> dict[str, Any]:
+    return {"notes": learn.delete_note(note_id)}
+
+
+@app.get("/api/settings/models", dependencies=[Depends(auth)])
+def get_model_settings() -> dict[str, Any]:
+    """Which Claude model and effort each step uses, with the choices and their prices."""
+    return settings.view()
+
+
+@app.put("/api/settings/models", dependencies=[Depends(auth)])
+def put_model_settings(body: dict[str, Any]) -> dict[str, Any]:
+    """{"script": {"model": ..., "effort": ...}, "staging": {...}, "clarity": {...}, "analysis": {...},
+    "clarity_min": 0-10} (steps left out keep their value), or {"reset": true}."""
+    try:
+        return settings.save(body)
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+
+
+# --- the asset library: characters, props and sets kept between Shorts (see assets.py) ---
+
+asset_jobs: dict[str, dict[str, Any]] = {}
+
+
+class AssetRebuild(BaseModel):
+    note: str = Field("", max_length=500)
+    now: bool = False                     # false: rebuilt the next time a Short uses it
+
+
+class NewAsset(BaseModel):
+    kind: Literal["prop", "set", "character"]
+    name: str = Field(min_length=1, max_length=40)
+    description: str = Field(min_length=3, max_length=300)
+    tags: list[str] = []
+
+
+class AssetEdit(BaseModel):
+    tags: list[str] | None = None
+    aliases: list[str] | None = None
+    description: str | None = Field(None, max_length=200)
+
+
+def _asset_key(kind: str, name: str) -> tuple[str, str]:
+    if kind not in assets.KINDS or assets.slug(name) != name:
+        raise HTTPException(404, "Unknown asset")
+    return kind, name
+
+
+def _asset_job(key: str, work) -> None:
+    def run() -> None:
+        asset_jobs[key] = {"status": "working", "error": None}
+        try:
+            settings.apply()
+            work()
+            asset_jobs[key] = {"status": "done", "error": None}
+        except Exception as exc:  # noqa: BLE001
+            asset_jobs[key] = {"status": "error", "error": str(exc)[:300]}
+    threading.Thread(target=run, daemon=True).start()
+
+
+@app.get("/api/assets", dependencies=[Depends(auth)])
+def get_assets() -> dict[str, Any]:
+    """Every character, prop and set: built-in and generated, with use counts and rebuild flags."""
+    items = [{k: v for k, v in a.items() if k not in ("recipe", "history")} for a in assets.catalog()]
+    return {"assets": items, "jobs": asset_jobs}
+
+
+@app.post("/api/assets", dependencies=[Depends(auth)])
+def new_asset(body: NewAsset) -> dict[str, Any]:
+    """Make an asset by hand (normally the stager asks for new ones itself). Reuses a match."""
+    name = assets.slug(body.name)
+    if not name:
+        raise HTTPException(422, "name needs letters or digits")
+    if assets.find(body.kind, name, body.description, body.tags):
+        return {"status": "exists", "asset": assets.find(body.kind, name, body.description, body.tags)}
+    _asset_job(f"{body.kind}/{name}", lambda: assets.ensure(body.kind, name, body.description, body.tags))
+    return {"status": "working", "kind": body.kind, "name": name}
+
+
+@app.get("/api/assets/{kind}/{name}", dependencies=[Depends(auth)])
+def get_asset(kind: str, name: str) -> dict[str, Any]:
+    asset = assets.get(*_asset_key(kind, name))
+    if not asset:
+        raise HTTPException(404, "Unknown asset")
+    return asset
+
+
+@app.get("/api/assets/{kind}/{name}/preview", dependencies=[Depends(auth)])
+def asset_preview(kind: str, name: str) -> FileResponse:
+    path = assets.preview_path(*_asset_key(kind, name))
+    if not path.exists():
+        raise HTTPException(404, "No preview yet")
+    return FileResponse(path)
+
+
+@app.post("/api/assets/{kind}/{name}/rebuild", dependencies=[Depends(auth)])
+def rebuild_asset(kind: str, name: str, body: AssetRebuild) -> dict[str, Any]:
+    """Mark for rebuild (made again the next time a Short uses it), or rebuild right away."""
+    kind, name = _asset_key(kind, name)
+    try:
+        asset = assets.mark_rebuild(kind, name, body.note)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+    if body.now:
+        _asset_job(f"{kind}/{name}", lambda: assets.rebuild(kind, name, body.note))
+        return {"status": "working", "asset": asset}
+    return {"status": "marked", "asset": asset}
+
+
+@app.delete("/api/assets/{kind}/{name}/rebuild", dependencies=[Depends(auth)])
+def unmark_asset(kind: str, name: str) -> dict[str, Any]:
+    kind, name = _asset_key(kind, name)
+    try:
+        return {"asset": assets.mark_rebuild(kind, name, on=False)}
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
+
+
+@app.patch("/api/assets/{kind}/{name}", dependencies=[Depends(auth)])
+def edit_asset(kind: str, name: str, body: AssetEdit) -> dict[str, Any]:
+    """Change tags, aliases (other names it is found by) or the description of a generated asset."""
+    try:
+        return assets.edit(*_asset_key(kind, name), body.tags, body.aliases, body.description)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.delete("/api/assets/{kind}/{name}", dependencies=[Depends(auth)])
+def delete_asset(kind: str, name: str) -> dict[str, Any]:
+    """Delete a generated asset; for a built-in name the original comes back."""
+    kind, name = _asset_key(kind, name)
+    if assets.load(kind, name) is None:
+        raise HTTPException(404, "Only generated assets can be deleted")
+    return {"asset": assets.reset(kind, name)}
+
+
+@app.get("/api/learnings", dependencies=[Depends(auth)])
+def get_learnings() -> dict[str, Any]:
+    """What the next script is told: the owner's notes, the numbers and Claude's playbook."""
+    return learn.summary(pipeline.list_shorts())
 
 
 # --- what a shared dashboard (see studio/) reads: the same small contract every pipeline offers ---
@@ -256,6 +523,14 @@ video{width:100%;border-radius:8px;background:#000}small{color:#aaa}.job{padding
 <select name=episode id=episode onchange="pick()"></select><div id=angle class=job hidden></div>
 <div id=own hidden><input name=topic placeholder="Your own topic">
 <textarea name=idea placeholder="Optional idea or angle"></textarea></div><button>Make Short</button></form>
+<details id=models><summary>Claude models per step</summary><form onsubmit="saveModels(event)"><div id=modelrows></div>
+<label>Clarity minimum (0 = check off) <input name=clarity_min type=number min=0 max=10></label>
+<button>Save models</button> <small id=modelmsg></small></form></details>
+<details id=assetbox><summary>Asset library (characters, props, sets)</summary>
+<small>Built-in assets are the fixed kit; generated ones were made by Claude when a script needed them and are reused in every Short.
+Rebuild = made again the next time a Short uses it (or now). The youth and the philosopher are locked.</small>
+<select id=assetkind onchange="assetList()"><option value="">All kinds</option><option>character</option><option>prop</option><option>set</option></select>
+<div class=grid id=assets></div></details>
 <div id=jobs></div><h2>Shorts</h2><div class=grid id=shorts></div>
 <script>
 const jobsEl=document.getElementById('jobs'),shortsEl=document.getElementById('shorts'),epEl=document.getElementById('episode');
@@ -276,9 +551,34 @@ const esc0=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 async function load(){const d=await (await fetch('/api/shorts')).json();
 jobsEl.innerHTML=d.jobs.map(j=>`<div class=job>${esc(j.topic)}: <b>${esc(j.status)}</b> (${esc(j.step)}) ${esc(j.error)}</div>`).join('');
 const html=d.shorts.map(s=>`<div><video controls preload=none poster="/files/${esc(s.id)}/thumb.jpg" src="/files/${esc(s.id)}/short.mp4"></video>
-<b>${esc(s.title)}</b><br><small>${esc(s.episode||'')} ${esc(s.topic)}, ${esc(s.duration_seconds)}s, $${esc(s.estimated_cost_usd)}, ${esc(s.review||'pending')}</small></div>`).join('');
+<b>${esc(s.title)}</b><br><small>${esc(s.episode||'')} ${esc(s.topic)}, ${esc(s.duration_seconds)}s, $${esc(s.estimated_cost_usd)}${s.cost_breakdown_usd?' ('+Object.entries(s.cost_breakdown_usd).map(([k,v])=>esc(k)+' $'+esc(Number(v).toFixed(2))).join(', ')+')':''}${s.clarity?', clear '+esc(s.clarity.score)+'/10':''}, ${esc(s.review||'pending')}</small></div>`).join('');
 if(shortsEl.dataset.h!==html){shortsEl.innerHTML=html;shortsEl.dataset.h=html}}
-plan();load();setInterval(()=>{load();plan()},5000)</script>"""
+async function models(){const d=await (await fetch('/api/settings/models')).json();
+document.getElementById('modelrows').innerHTML=d.steps.map(s=>`<div class=job><b>${esc(s.label)}</b> <small>${esc(s.help)}</small>
+<select name="${esc(s.key)}.model">${d.models.map(m=>`<option value="${esc(m.id)}"${m.id===s.model?' selected':''}>${esc(m.name)} ($${m.price_in}/$${m.price_out} per M tokens)${m.id===s.default_model?' (default)':''}</option>`).join('')}</select>
+<select name="${esc(s.key)}.effort">${d.efforts.map(e=>`<option${e===s.effort?' selected':''}>${e}</option>`).join('')}</select></div>`).join('');
+document.querySelector('[name=clarity_min]').value=d.clarity_min}
+async function saveModels(e){e.preventDefault();const body={};for(const [k,v] of new FormData(e.target)){
+if(k==='clarity_min'){body.clarity_min=Number(v);continue}const [step,f]=k.split('.');(body[step]=body[step]||{})[f]=v}
+const r=await fetch('/api/settings/models',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+document.getElementById('modelmsg').textContent=r.ok?'Saved, used from the next Short':'Not saved: '+(await r.json()).detail;models()}
+let assetData=[];
+async function assetList(fetchNew=true){if(fetchNew){const d=await (await fetch('/api/assets')).json();assetData=d.assets;window.assetJobs=d.jobs}
+const kind=document.getElementById('assetkind').value,jobs=window.assetJobs||{};
+document.getElementById('assets').innerHTML=assetData.filter(a=>!kind||a.kind===kind).map(a=>{const key=a.kind+'/'+a.name,j=jobs[key];
+return `<div class=job>${a.has_preview?`<img style="width:100%;image-rendering:pixelated;border-radius:6px" loading=lazy src="/api/assets/${esc(key)}/preview?v=${esc(a.version||0)}">`:''}
+<b>${esc(a.name)}</b> <small>${esc(a.kind)}, ${esc(a.source==='generated'?(a.overrides_builtin?'replaces built-in':'generated')+' v'+a.version+', used '+(a.used||0)+'x':a.source==='builtin_pending'?'built-in, waiting for rebuild':'built-in')}</small><br>
+<small>${esc(a.description)}</small><br><small>${esc((a.tags||[]).join(', '))}</small>
+${j?`<br><small>${esc(j.status)} ${esc(j.error||'')}</small>`:''}
+${a.locked?'<br><small>locked (recurring character)</small>':a.rebuild?`<br><small>marked for rebuild: ${esc(a.rebuild_note||'no note')}</small><button onclick="unmark('${esc(key)}')">Cancel rebuild</button>`:
+`<input id="note-${esc(key)}" placeholder="What should change? (optional)"><button onclick="rebuild('${esc(key)}',false)">Rebuild next time</button><button onclick="rebuild('${esc(key)}',true)">Rebuild now</button>`}
+${a.source==='generated'||a.source==='builtin_pending'?`<button style="background:#555;color:#eee" onclick="resetAsset('${esc(key)}')">${a.overrides_builtin||a.source==='builtin_pending'?'Back to built-in':'Delete'}</button>`:''}</div>`}).join('')}
+async function rebuild(key,now){const note=document.getElementById('note-'+key).value;
+await fetch('/api/assets/'+key+'/rebuild',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({note,now})});assetList()}
+async function unmark(key){await fetch('/api/assets/'+key+'/rebuild',{method:'DELETE'});assetList()}
+async function resetAsset(key){if(!confirm('Remove the generated version of '+key+'?'))return;await fetch('/api/assets/'+key,{method:'DELETE'});assetList()}
+document.getElementById('assetbox').ontoggle=e=>{if(e.target.open)assetList()};
+plan();load();models();setInterval(()=>{load();plan();if(document.getElementById('assetbox').open&&Object.values(window.assetJobs||{}).some(j=>j.status==='working'))assetList()},5000)</script>"""
 
 
 @app.get("/", response_class=HTMLResponse, dependencies=[Depends(auth)])
