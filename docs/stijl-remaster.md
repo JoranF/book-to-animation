@@ -18,11 +18,23 @@ zacht belicht, nog steeds gestileerd en speels.
 | Sets | kaal | lambrisering, schilderij, gordijnen, vensterbank; buiten gras-plukjes, bloemen en steentjes (nooit waar de acteurs staan of op het pad); ronde bomen met wortels; huizen met kozijnen, bloembak, deurlijst, stoep en schoorsteen |
 | Props | | bureau met lades, boek en mok; open haard met stenen, houtblokken, klok en kaarsen; stoel met kussen; bed met hoofdeinde |
 | Resolutie | 360x640, eindbeeld grof uitvergroot | 540x960, eindbeeld zacht opgeschaald |
-| CRT | sterke pixels, scanlines, kleurverschuiving | licht: halve-resolutie zachtheid, vage scanlines, weinig ruis |
+| CRT | sterke pixels, scanlines, kleurverschuiving | hetzelfde volle CRT-effect (Joran: "mag je houden"), alleen pixels van de rendermaat (1/2 i.p.v. 1/3) |
 
 Alles zit in `b2a/world.py` (`shape`, `material`, `build_face_remaster`, `scatter`,
 props) en `b2a/render.py` (`crt_filter`, `scanlines`, `FILL`). De keuze staat in
 `b2a/config.py` (`ART_STYLE`, `REMASTER`, `STYLE_WORDS` voor de prompts).
+
+## Personages blijven in de set
+
+In de laatste clips stonden personages soms door een stoel/bureau heen of buiten
+de kamer. `build_scene` in `b2a/world.py` regelt dat nu bij het renderen, ook voor
+oude scripts:
+- Props die over de plek van een personage vallen (begin- en eindpunt van een loop)
+  worden opnieuw gebouwd, net naast het personage (opzij; grote dingen zoals een
+  huis naar achteren). Tapijt, pad, raam, wolken, heuvels en zwevende hoofden
+  blijven staan.
+- In kamers blijven personages binnen de muren (x tussen -3 en 3, niet voorbij
+  y 3,8); op het eiland blijven ze op het eiland.
 
 ## Asset library en cast
 

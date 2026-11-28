@@ -1129,6 +1129,94 @@ def make_camera(spec: dict[str, Any]) -> Updater:
     return update
 
 
+# --- keeping actors in the set ----------------------------------------------
+# The stager places things by numbers and sometimes puts a chair where a
+# character stands, or a character beyond a wall or off the island. Props make
+# room for the actors (they are rebuilt a bit further away), and actors are
+# kept inside rooms and on islands.
+
+ROOM_SETS = {"bedroom_night", "study", "workshop"}
+ACTOR_R = 0.32                       # how much floor a character needs
+NEVER_MOVE = {"rug", "path", "window", "cloud", "sun", "hill", "island", "floating_head", "falling_paper"}
+
+
+def _keep_on_set(actors: list[dict[str, Any]], set_name: str, own_set: dict[str, Any] | None) -> None:
+    room = set_name in ROOM_SETS or bool(own_set and own_set.get("room"))
+    for spec in actors:
+        for key in ("pos", "to"):
+            pos = spec.get(key)
+            if not isinstance(pos, (list, tuple)) or len(pos) < 2:
+                continue
+            x, y = float(pos[0]), float(pos[1])
+            if room:      # inside the walls (x +-3.5, back wall at y 4.5)
+                x, y = max(-3.0, min(3.0, x)), min(y, 3.8)
+            elif set_name == "island":   # on the main island, not over its edge
+                dx, dy = x, y - 2.5
+                d = math.hypot(dx, dy)
+                if d > 3.9:
+                    x, y = dx * 3.9 / d, 2.5 + dy * 3.9 / d
+            spec[key] = [x, y, *list(pos[2:])]
+
+
+def _actor_spots(actors: list[dict[str, Any]]) -> list[tuple[float, float]]:
+    spots = []
+    for spec in actors:
+        for key in ("pos", "to"):
+            pos = spec.get(key)
+            if isinstance(pos, (list, tuple)) and len(pos) >= 2:
+                spots.append((float(pos[0]), float(pos[1])))
+    return spots or []
+
+
+def _footprint(objs) -> tuple[float, float, float, float, float] | None:
+    """(min x, max x, min y, max y, min z) of what a prop built, in the world."""
+    bpy.context.view_layer.update()
+    xs, ys, zs = [], [], []
+    for obj in objs:
+        if obj.type != "MESH":
+            continue
+        for corner in obj.bound_box:
+            w = obj.matrix_world @ Vector(corner)
+            xs.append(w.x); ys.append(w.y); zs.append(w.z)
+    return (min(xs), max(xs), min(ys), max(ys), min(zs)) if xs else None
+
+
+def _push(box, spots) -> tuple[float, float] | None:
+    """The smallest shift that frees every actor spot, or None when none is hit."""
+    x0, x1, y0, y1, _ = box
+    hit = [(x, y) for x, y in spots if x0 - ACTOR_R < x < x1 + ACTOR_R and y0 - ACTOR_R < y < y1 + ACTOR_R]
+    if not hit:
+        return None
+    if x1 - x0 > 2.5 or y1 - y0 > 2.5:      # a big thing (a house): move it back
+        return 0.0, max(y + ACTOR_R - y0 for _, y in hit) + 0.05
+    centre = (x0 + x1) / 2
+    right = max(x + ACTOR_R - x0 for x, _ in hit) + 0.05      # move it right of them
+    left = -(max(x1 - (x - ACTOR_R) for x, _ in hit) + 0.05)  # or left of them
+    if abs(right) == abs(left):
+        return (right if centre >= 0 else left), 0.0
+    return (right if abs(right) < abs(left) else left), 0.0
+
+
+def _place_prop(build, spec: dict[str, Any], spots) -> Updater | None:
+    if spec.get("type") in NEVER_MOVE or not spots or not isinstance(spec.get("pos"), (list, tuple)):
+        return build(spec)
+    before = set(bpy.data.objects)
+    updater = build(spec)
+    made = [o for o in bpy.data.objects if o not in before]
+    box = _footprint(made)
+    if not box or box[4] > 0.4:          # things on a desk or hanging up do not block anyone
+        return updater
+    shift = _push(box, spots)
+    if not shift:
+        return updater
+    for obj in made:
+        bpy.data.objects.remove(obj, do_unlink=True)
+    pos = list(spec["pos"])
+    pos[0] += shift[0]
+    pos[1] += shift[1]
+    return build({**spec, "pos": pos})
+
+
 # --- scene ----------------------------------------------------------------
 
 def build_scene(stage: dict[str, Any]) -> list[Updater]:
@@ -1143,18 +1231,22 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
         entry = library.get(name)
         return entry["recipe"] if entry and entry.get("kind") == kind and entry.get("recipe") else None
 
+    base_seed = int(stage.get("seed", 0)) ^ zlib.crc32(json.dumps(stage, sort_keys=True).encode())
     set_name = stage.get("set", "field")
     if recipe("set", set_name):
         updaters.extend(library_set(recipe("set", set_name)))
     else:
         SETS[set_name](stage)
+    actors = [dict(spec) for spec in stage.get("actors", [])]
+    _keep_on_set(actors, set_name, recipe("set", set_name))
+    spots = _actor_spots(actors)
     for spec in stage.get("props", []):
         own = recipe("prop", spec["type"])
-        updater = library_prop(own, spec) if own else PROPS[spec["type"]](spec)
+        build = (lambda sp, own=own: library_prop(own, sp)) if own else PROPS[spec["type"]]
+        updater = _place_prop(build, dict(spec), spots)
         if updater:
             updaters.append(updater)
-    base_seed = int(stage.get("seed", 0)) ^ zlib.crc32(json.dumps(stage, sort_keys=True).encode())
-    for index, spec in enumerate(stage.get("actors", [])):
+    for index, spec in enumerate(actors):
         own = recipe("character", spec["who"]) if spec["who"] not in ("youth", "philosopher") else None
         char = Character(spec["who"], spec.get("pos", (0, 0)), spec.get("face", 0.0),
                          spec.get("mood"), spec.get("carry"), character_look(own) if own else None)

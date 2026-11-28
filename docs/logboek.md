@@ -164,3 +164,6 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
 - Asset library: recepten en cast-looks krijgen de stijl vanzelf; previews worden
   bij een stijlwissel opnieuw getekend; ontwerpprompt vraagt meer detail.
 - Rendertijd ~1,4-1,5x (Short ~8 → ~11-12 min). Zie [stijl-remaster.md](stijl-remaster.md).
+- Feedback Joran: CRT-effect houden → volle CRT terug (pixels op rendermaat).
+  Personages liepen in de laatste clips door props of uit de set: props maken nu
+  plaats voor personages en personages blijven binnen kamer/eiland.
