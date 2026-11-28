@@ -63,6 +63,11 @@ MUSIC_VOLUME = float(os.environ.get("MUSIC_VOLUME", "0.16"))
 # Retro sound effects (b2a/sfx.py). 0 turns them off.
 SFX_VOLUME = float(os.environ.get("SFX_VOLUME", "0.25"))
 SFX_VARY = os.environ.get("SFX_VARY", "1") != "0"   # 0 = always the same variant of each sound
+# sfxr: made in code, free (default). elevenlabs: ElevenLabs sound generation,
+# made once per sound with ELEVENLABS_API_KEY and cached.
+SFX_BACKEND = os.environ.get("SFX_BACKEND", "sfxr")
+# Music ducks under the voice (sidechain). 0 turns it off; higher ducks harder.
+MUSIC_DUCK = float(os.environ.get("MUSIC_DUCK", "4"))
 
 # --- music ---------------------------------------------------------------
 # auto: ACE-Step when ACESTEP_URL is set (own GPU service, see musicgen/), else

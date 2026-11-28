@@ -62,6 +62,64 @@ def test_sfx_track_and_render(tmp_path, monkeypatch):
     assert sfx.make_track(script, times, seconds, tmp_path / "off.wav") == (None, [])
 
 
+def test_sounds_are_polished_to_one_loudness(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    levels = []
+    for kind in sfx.PRESETS:
+        s = sfx.sound(kind, 0)
+        body = s[np.abs(s) > 0.05 * np.abs(s).max()]
+        levels.append(float(np.sqrt(np.mean(body ** 2))))
+        assert abs(float(s.mean())) < 0.02, kind            # no DC offset left
+    assert max(levels) / min(levels) < 1.6, levels          # even loudness, LEVELS decides the rest
+    assert (tmp_path / "sfx" / f"v{sfx.LIBRARY_VERSION}" / "sfxr").is_dir()
+
+
+def test_reaction_lands_on_the_hit_of_the_move():
+    stage = {"actors": [{"who": "philosopher", "action": "talk"},
+                        {"who": "youth", "actions": ["arms_crossed", "facepalm"], "at": [1.5]}]}
+    script = {"scenes": [{"speaker": "narrator", "stage": {"actors": []}},
+                         {"speaker": "philosopher", "stage": stage},
+                         {"speaker": "narrator", "stage": {"actors": []}}]}
+    cues = sfx.cues(script, [(0, 2), (2, 6), (6, 8)])
+    thud = [c for c in cues if c["kind"] == "thud"]
+    assert thud and thud[0]["at"] == pytest.approx(2 + 1.5 + sfx.HIT["facepalm"])
+    # the speaker's own gesture gets no sound
+    stage["actors"][1]["who"] = "philosopher"
+    assert not [c for c in sfx.cues(script, [(0, 2), (2, 6), (6, 8)]) if c["kind"] == "thud"]
+
+
+def test_sounds_duck_under_words_and_vary(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    mask = sfx._speech_mask([{"text": "hi", "start": 1.0, "end": 2.0}], 3 * sfx.RATE)
+    assert mask[int(1.5 * sfx.RATE)] == pytest.approx(sfx.UNDER_VOICE)
+    assert mask[int(2.6 * sfx.RATE)] == pytest.approx(1.0)
+    picks = sfx._variants("short-1", 40)
+    assert all(a != b for a, b in zip(picks, picks[1:])) and len(set(picks)) > 2
+    monkeypatch.setattr(config, "SFX_VARY", False)
+    assert set(sfx._variants("short-1", 5)) == {0}
+
+
+def test_elevenlabs_sound_backend(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(config, "SFX_BACKEND", "elevenlabs")
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
+    mp3 = tmp_path / "beep.mp3"
+    render.ffmpeg("-f", "lavfi", "-i", "sine=frequency=660:duration=0.5", str(mp3))
+    sent = []
+
+    def post(url, headers, timeout, json):
+        sent.append((url, headers, json))
+        return type("R", (), {"status_code": 200, "content": mp3.read_bytes(), "text": ""})()
+
+    monkeypatch.setattr(sfx.requests, "post", post)
+    s = sfx.sound("chime", 2)
+    assert 0.3 < len(s) / sfx.RATE < 1.2 and np.abs(s).max() > 0.1
+    assert sent[0][0].endswith("/v1/sound-generation") and sent[0][1] == {"xi-api-key": "k"}
+    assert "coin" in sent[0][2]["text"]
+    sfx.sound("chime", 2)
+    assert len(sent) == 1, "made once, then from the library"
+
+
 # --- music --------------------------------------------------------------------
 
 class FakeAceStep:
