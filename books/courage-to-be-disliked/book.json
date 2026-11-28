@@ -4,14 +4,19 @@
   "authors": "Ichiro Kishimi & Fumitake Koga",
   "school": "Adlerian psychology",
   "summary": "A dialogue between a philosopher and a frustrated young man about Adlerian psychology: we are not determined by our past, all problems are interpersonal relationship problems, we should separate our tasks from other people's tasks, drop the need for recognition, and find happiness through contribution to others, here and now.",
+  "style": "dialogue",
   "characters": {
-    "philosopher": {
-      "name": "The Philosopher",
-      "prompt": "THE PHILOSOPHER, a small elderly man with a round bald head, a short white beard, tiny round glasses, a long mustard-yellow cardigan over a teal shirt, brown trousers, big simple shoes, kind calm expression, holding a wooden walking cane"
-    },
     "youth": {
       "name": "The Youth",
+      "role": "asks",
+      "personality": "an impatient, sarcastic young man around twenty who objects, cuts in, jokes and gets it wrong the way the viewer would",
       "prompt": "THE YOUTH, a lanky young man around twenty with spiky messy dark-blue hair, big expressive eyes, a red zip hoodie with a white stripe on the sleeves, grey shorts, oversized white-and-orange sneakers, a small green backpack, slightly worried expression"
+    },
+    "philosopher": {
+      "name": "The Philosopher",
+      "role": "answers",
+      "personality": "a calm, warm old philosopher who answers short, with a question back or a twist, never a lecture",
+      "prompt": "THE PHILOSOPHER, a small elderly man with a round bald head, a short white beard, tiny round glasses, a long mustard-yellow cardigan over a teal shirt, brown trousers, big simple shoes, kind calm expression, holding a wooden walking cane"
     }
   },
   "trends": {

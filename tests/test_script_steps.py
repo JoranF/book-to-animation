@@ -6,8 +6,8 @@ import pytest
 from b2a import config, llm, pipeline, plan, script as script_mod
 
 BOOK = script_mod.load_book("courage-to-be-disliked")
-EXAMPLE = json.loads((config.BOOKS_DIR / "courage-to-be-disliked" / "examples" / "n3-03.json").read_text())
-EPISODE = plan.find_episode("courage-to-be-disliked", "n3-03")
+EXAMPLE = json.loads((config.BOOKS_DIR / "courage-to-be-disliked" / "examples" / "n2-06.json").read_text())
+EPISODE = plan.find_episode("courage-to-be-disliked", "n2-06")
 
 
 def dialogue():
@@ -35,6 +35,8 @@ class FakeClaude:
             return json.dumps(dialogue())
         if step == "clarity":
             score = self.scores.pop(0) if self.scores else 8
+            if isinstance(score, dict):
+                return json.dumps(score)
             return json.dumps({"understood": "you cannot control what others think",
                                "score": score, "problems": [] if score >= 7 else ["line 3: 'it' is unclear"]})
         if step == "staging":
@@ -58,11 +60,12 @@ def test_steps_run_on_their_own_models(monkeypatch, clarity_on):
     assert all(s["stage"]["set"] for s in script["scenes"]) and script["clarity"]["score"] == 8
     # the writer gets the clarity rules but not the long 3D manual; the stager gets the manual
     writer, stager = fake.calls[0]["system"], fake.calls[2]["system"]
-    assert "ONE concrete everyday situation" in writer and "CAMERA:" not in writer
+    assert "ONE concrete everyday moment" in writer and "CAMERA:" not in writer
+    assert 'STYLE "dialogue"' in writer and '"youth" (The Youth)' in writer
     assert "CAMERA:" in stager and "Never change a line" in stager
 
 
-def test_unclear_script_gets_one_fix_round(monkeypatch, clarity_on):
+def test_unclear_script_is_rewritten(monkeypatch, clarity_on):
     fake = FakeClaude(scores=[4, 8])
     monkeypatch.setattr(llm, "ask", fake)
     script = script_mod.write_script(BOOK, EPISODE)
@@ -70,8 +73,31 @@ def test_unclear_script_gets_one_fix_round(monkeypatch, clarity_on):
     assert steps == ["script", "clarity", "script_fix", "clarity", "staging"]
     fix = next(c for c in fake.calls if c["step"] == "script_fix")
     assert "'it' is unclear" in fix["messages"][-1]["content"] and fix["model"] == config.SCRIPT_MODEL
-    assert script["clarity"] == {"score": 8, "understood": "you cannot control what others think",
-                                 "problems": [], "before": 4}
+    assert "You wanted them to get" in fix["messages"][-1]["content"]
+    clarity = script["clarity"]
+    assert clarity["score"] == 8 and clarity["before"] == 4 and clarity["rounds"] == 1 and clarity["problems"] == []
+
+
+def test_a_major_problem_is_fixed_even_with_a_passing_score(monkeypatch, clarity_on):
+    """The real Meditations Short of 2026-11-28 scored 7 with a riddle at the payoff and went through."""
+    riddle = {"understood": "a text only scares you because of your story", "score": 7,
+              "problems": [{"line": 9, "severity": "major", "problem": "'Only one of you is awake' is a riddle"}]}
+    clean = {"understood": "a text only scares you because of your story", "score": 9, "problems": []}
+    fake = FakeClaude(scores=[riddle, clean])
+    monkeypatch.setattr(llm, "ask", fake)
+    script = script_mod.write_script(BOOK, EPISODE)
+    assert [c["step"] for c in fake.calls] == ["script", "clarity", "script_fix", "clarity", "staging"]
+    assert "line 9: 'Only one of you is awake' is a riddle (major)" in fake.calls[2]["messages"][-1]["content"]
+    assert script["clarity"]["score"] == 9 and script["clarity"]["before"] == 7
+
+
+def test_rewrites_stop_after_the_last_round_and_keep_the_clearest(monkeypatch, clarity_on):
+    monkeypatch.setattr(config, "CLARITY_ROUNDS", 2)
+    fake = FakeClaude(scores=[6, 5, 4])
+    monkeypatch.setattr(llm, "ask", fake)
+    script = script_mod.write_script(BOOK, EPISODE)
+    assert [c["step"] for c in fake.calls].count("script_fix") == 2
+    assert script["clarity"]["score"] == 6 and script["clarity"]["rounds"] == 2
 
 
 def test_a_failing_clarity_check_does_not_stop_the_short(monkeypatch, clarity_on):

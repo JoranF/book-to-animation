@@ -5,16 +5,44 @@
   "school": "Stoicism",
   "public_domain": true,
   "summary": "A short handbook of the former slave turned Stoic teacher Epictetus: some things are up to us (opinions, choices, desires) and others are not (body, reputation, money); we suffer when we confuse the two. Treat life like a play where you act your role well, want things to happen as they happen, and judge yourself, not others.",
-  "characters": {
-    "philosopher": {
-      "name": "The Philosopher",
-      "prompt": "THE PHILOSOPHER, a small elderly man with a round bald head, a short white beard, tiny round glasses, a long mustard-yellow cardigan over a teal shirt, brown trousers, big simple shoes, kind calm expression, holding a wooden walking cane"
-    },
-    "youth": {
-      "name": "The Youth",
-      "prompt": "THE YOUTH, a lanky young man around twenty with spiky messy dark-blue hair, big expressive eyes, a red zip hoodie with a white stripe on the sleeves, grey shorts, oversized white-and-orange sneakers, a small green backpack, slightly worried expression"
+  "style": "story",
+  "narrator": {
+    "voice": {
+      "elevenlabs": "CwhRBWXzGAHq8TQ4Fs17",
+      "piper": null
     }
   },
+  "characters": {
+    "nia": {
+      "name": "Nia",
+      "role": "main",
+      "personality": "a stressed student who worries about everything she cannot change; honest, funny when she panics",
+      "prompt": "NIA, a young woman with black hair in a bun and round glasses, a purple hoodie with a yellow stripe, grey trousers, white sneakers, a worried face",
+      "voice": {
+        "elevenlabs": "FGY2WhTYpPnrIDTdsKH5",
+        "piper": 120
+      },
+      "look": {
+        "scale": 0.93,
+        "wide": 0.95,
+        "head": 1.0,
+        "skin": "#8d5a3b",
+        "shoes": "#f4f4f4",
+        "mood": "worried",
+        "top": "#6a3fa0",
+        "stripe": "#f2c94c",
+        "legs": "#7a7f8a",
+        "shorts": "#7a7f8a",
+        "hair_style": "bun",
+        "hair": "#141414",
+        "glasses": true,
+        "shoe_tip": "#f4f4f4"
+      }
+    }
+  },
+  "avoid_words": [
+    "prohairesis"
+  ],
   "trends": {
     "queries": [
       "epictetus",

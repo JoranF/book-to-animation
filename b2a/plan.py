@@ -15,10 +15,24 @@ FORMATS = {
     "myth_buster": "Open with a belief most people hold, then flip it.",
     "mini_story": "Tell one tiny story about one person from start to finish; the idea lands in the last scenes.",
     "one_question": "Build the whole Short around one question the viewer has to answer for themselves.",
-    "dialogue": "Pure back-and-forth: the youth arrives with a complaint and the philosopher takes it apart in quick lines. No narrator after the hook.",
+    "dialogue": "Pure back-and-forth: one character arrives with a complaint and the other takes it apart in quick lines. No narrator after the hook.",
     "challenge": "Give the viewer one small thing to try today.",
     "reframe": "Take an everyday situation and show it from a surprising second angle.",
 }
+
+
+# The "dialogue" format in a book whose style has no second speaking character.
+SOLO_FORMATS = {
+    "story": "The main character argues with the narrator: they make excuses out loud, the narrator answers each one in a short line.",
+    "solo": "The host argues with the viewer: says out loud what the viewer thinks, answers it, back and forth in quick lines.",
+}
+
+
+def format_text(fmt: str, style: str = "dialogue") -> str:
+    """What a format means for a book with this style (see cast.py)."""
+    if fmt == "dialogue" and style in SOLO_FORMATS:
+        return SOLO_FORMATS[style]
+    return FORMATS.get(fmt, FORMATS["reframe"])
 
 
 def plan_path(book_slug: str):

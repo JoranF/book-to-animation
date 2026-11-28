@@ -133,7 +133,7 @@ def _length(seconds: Any) -> str:
 
 def _talk(meta: dict[str, Any]) -> str:
     speakers = set(meta.get("speakers") or [])
-    return "dialogue" if {"philosopher", "youth"} <= speakers else "mostly narrator"
+    return "dialogue" if len(speakers - {"narrator"}) >= 2 else "mostly narrator"
 
 
 def performance(shorts: list[dict[str, Any]]) -> dict[str, Any]:

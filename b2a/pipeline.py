@@ -170,7 +170,8 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         "assets_used": script.get("assets_used") or {},
         "voice": (f"elevenlabs:{state.get('voice_model') or config.ELEVENLABS_MODEL}" if state["voice"] == "elevenlabs"
                   else f"piper:{Path(config.PIPER_MODEL).stem}#{config.PIPER_SPEAKER}"),
-        "speakers": sorted({voice_mod.speaker_of(s) for s in script["scenes"]}),
+        "speakers": sorted({voice_mod.speaker_of(s, script) for s in script["scenes"]}),
+        "style": script.get("style"),
         "visuals": "blender",
         # creative choices, so the analytics loop can compare them later
         "music": music_info,

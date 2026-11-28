@@ -113,3 +113,26 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   bij het maken van een Short: de 3D-regie vraagt tot 32k tokens, en de Anthropic SDK
   weigert dan een gewone (niet-streamende) aanroep. `b2a/llm.py` streamt nu altijd
   (`messages.stream` + `get_final_message`), voor alle Claude-stappen.
+
+## 28-11-2026: eigen cast per boek en duidelijkere scripts
+
+- Joran: "de scripts voelen soms nog moeilijk te begrijpen, en niet elk boek moet met
+  de jongeman en de filosoof". Gecheckt op een echte Short van vandaag (Meditations,
+  `med1-01`): Stoïcijnse ideeën werden toch door de Jongeman en de Filosoof verteld,
+  en de check gaf 7/10 met zes problemen (o.a. raadselzin "Only one of you is awake"
+  op het kernmoment); 7 was precies genoeg, dus er werd niets herschreven.
+- Nieuw: **stijl en vaste cast per boek** (`b2a/cast.py`, `book.json` → `style`,
+  `narrator`, `characters`): dialoog (Courage, Prince, Art of War, Wisdom of Life),
+  verhaal met verteller (Enchiridion, Shortness of Life, Habit) of solo-host
+  (Meditations, Beyond Good and Evil). Elk personage heeft naam, rol, karakter, vaste
+  look (wordt één keer in de asset library gezet en op slot gezet) en een eigen
+  ElevenLabs-stem (premade stemmen) + Piper-spreker. De 3D-regie mag geen vast
+  personage van een ander boek gebruiken.
+- **Duidelijkheid**: nieuwe schrijfprompt (eerst plannen: idee, situatie, wat mensen
+  denken, payoff; dingen bij naam noemen; geen raadsels; idee twee keer zeggen),
+  gratis taalchecks (`b2a/clarity.py`), test-kijker geeft problemen als major/minor.
+  Een major probleem → altijd herschrijven, ook bij een voldoende score;
+  `CLARITY_MIN` standaard 8, `CLARITY_ROUNDS` 2, duidelijkste versie blijft.
+  `python -m b2a.cli clarity` test oude Shorts opnieuw. Let op: het dashboard had
+  `clarity_min` = 7 bewaard; dat wint van de nieuwe standaard tot je het aanpast.
+- Zie [cast-en-duidelijkheid.md](cast-en-duidelijkheid.md).

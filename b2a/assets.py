@@ -190,7 +190,7 @@ def find(kind: str, name: str, description: str = "", tags: list[str] | None = N
         return hit
     pool = [a for a in catalog() if a["kind"] == kind]
     if kind == "character":     # a new person is never swapped for one of the fixed cast
-        pool = [a for a in pool if a.get("source") != "builtin"]
+        pool = [a for a in pool if a.get("source") != "builtin" and not a.get("cast_of")]
     squashed = name.replace("_", "")
     for asset in pool:               # an alias, or the same name written apart ("smart_phone")
         names = [asset["name"], *asset.get("aliases", [])]
@@ -438,6 +438,41 @@ def create(kind: str, name: str, description: str = "", tags: list[str] | None =
         save(asset)
     make_preview(asset)
     return asset
+
+
+def ensure_cast(name: str, description: str, recipe: dict[str, Any], book: str = "") -> bool:
+    """Save a book's recurring character from the fixed look in book.json, locked.
+    No Claude call: the look is the same every time. Editing the look in
+    book.json updates it (the old one stays in its history). True when saved now."""
+    name = slug(name)
+    if name in LOCKED:
+        raise ValueError(f"'{name}' is already a built-in recurring character")
+    checked = check_recipe("character", recipe)
+    with _lock:
+        current = load("character", name)
+        if current and current.get("recipe") == checked:
+            if book and book not in current.setdefault("cast_of", []):
+                current["cast_of"].append(book)
+                save(current)
+            return False
+        if current:
+            current.setdefault("history", []).append({"version": current.get("version", 1),
+                                                      "recipe": current.get("recipe"), "updated": current.get("updated")})
+            current["history"] = current["history"][-5:]
+            current.update(recipe=checked, version=int(current.get("version") or 0) + 1, updated=_now(),
+                           description=str(description)[:200], locked=True, rebuild=False, rebuild_note="")
+            if book and book not in current.setdefault("cast_of", []):
+                current["cast_of"].append(book)
+            asset = current
+        else:
+            asset = {"name": name, "kind": "character", "source": "generated", "description": str(description)[:200],
+                     "tags": ["cast", slug(book)] if book else ["cast"], "aliases": [], "recipe": checked,
+                     "version": 1, "created": _now(), "updated": _now(), "created_for": None, "locked": True,
+                     "cast_of": [book] if book else [], "rebuild": False, "rebuild_note": "", "used": 0,
+                     "used_in": [], "history": []}
+        save(asset)
+    make_preview(asset)
+    return True
 
 
 def ensure(kind: str, name: str, description: str = "", tags: list[str] | None = None,

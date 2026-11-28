@@ -31,13 +31,19 @@ ASSET_MODEL = os.environ.get("ASSET_MODEL", "claude-sonnet-5-5")
 ASSET_EFFORT = os.environ.get("ASSET_EFFORT", "medium")
 ASSET_MAX_NEW = int(os.environ.get("ASSET_MAX_NEW", "3"))   # new assets per Short, 0 = only the library
 
-# Clarity check: a score from 1 to 10; below CLARITY_MIN the writer gets one
-# chance to fix the lines the checker did not understand. 0 turns it off.
-CLARITY_MIN = int(os.environ.get("CLARITY_MIN", "7"))
+# Clarity check: a score from 1 to 10; below CLARITY_MIN the writer rewrites
+# the lines the test viewer did not understand. 0 turns it off.
+# A major problem (the idea or the situation gets lost on one line) is always
+# fixed, whatever the score. CLARITY_ROUNDS = how many rewrites at most.
+CLARITY_MIN = int(os.environ.get("CLARITY_MIN", "8"))
+CLARITY_ROUNDS = int(os.environ.get("CLARITY_ROUNDS", "2"))
 
 # --- voice ---------------------------------------------------------------
 # auto: ElevenLabs when ELEVENLABS_API_KEY is set, else the free local voice.
 TTS_BACKEND = os.environ.get("TTS_BACKEND", "auto")  # auto | elevenlabs | piper
+# The default cast (The Courage to Be Disliked). Every book can have its own
+# cast and voices in its book.json, see b2a/cast.py; ELEVENLABS_VOICE_<KEY>
+# overrides the voice of that speaker in every book.
 SPEAKERS = ["narrator", "philosopher", "youth"]
 # ElevenLabs voice ids per speaker (defaults: Brian, George, Liam).
 ELEVENLABS_VOICES = {

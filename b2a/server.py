@@ -528,7 +528,7 @@ video{width:100%;border-radius:8px;background:#000}small{color:#aaa}.job{padding
 <button>Save models</button> <small id=modelmsg></small></form></details>
 <details id=assetbox><summary>Asset library (characters, props, sets)</summary>
 <small>Built-in assets are the fixed kit; generated ones were made by Claude when a script needed them and are reused in every Short.
-Rebuild = made again the next time a Short uses it (or now). The youth and the philosopher are locked.</small>
+Rebuild = made again the next time a Short uses it (or now). The recurring cast of each book (from its book.json) is locked.</small>
 <select id=assetkind onchange="assetList()"><option value="">All kinds</option><option>character</option><option>prop</option><option>set</option></select>
 <div class=grid id=assets></div></details>
 <div id=jobs></div><h2>Shorts</h2><div class=grid id=shorts></div>

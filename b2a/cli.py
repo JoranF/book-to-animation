@@ -5,7 +5,7 @@ import argparse
 import json
 from pathlib import Path
 
-from . import assets, music, pipeline, plan as plan_mod, script as script_mod, settings, sfx, trends
+from . import assets, config, music, pipeline, plan as plan_mod, script as script_mod, settings, sfx, trends
 
 
 def main() -> None:
@@ -34,6 +34,9 @@ def main() -> None:
     lib.add_argument("--kind", choices=list(assets.KINDS), default="prop")
     lib.add_argument("--note", default="", help="what should change (rebuild) or what it is (new)")
     lib.add_argument("--now", action="store_true", help="rebuild right away instead of the next time it is used")
+    test = sub.add_parser("clarity", help="test the lines of made Shorts on a first-time viewer (no rewrite)")
+    test.add_argument("shorts", nargs="*", help="Short ids or script.json files (default: the 10 newest Shorts)")
+    test.add_argument("--free", action="store_true", help="only the free checks, no Claude call")
     args = parser.parse_args()
     settings.apply()   # the models chosen in the dashboard, if any
 
@@ -88,6 +91,8 @@ def main() -> None:
             parser.error("set ACESTEP_URL to the ACE-Step service first")
         for path in music.fill_library(args.mood):
             print(path)
+    elif args.cmd == "clarity":
+        clarity_report(args.shorts, args.free)
     elif args.cmd == "plan":
         path = plan_mod.plan_path(args.book)
         if path.exists():
@@ -97,6 +102,33 @@ def main() -> None:
     else:
         for meta in pipeline.list_shorts():
             print(f"{meta['id']}  {meta['duration_seconds']}s  ${meta['estimated_cost_usd']}  {meta['title']}")
+
+
+def clarity_report(targets: list[str], free: bool = False) -> None:
+    """Run today's clarity checks on Shorts that were already made, to see which
+    ones the new rules would have sent back for a rewrite."""
+    from . import clarity
+    if not targets:
+        targets = [m["id"] for m in sorted(pipeline.list_shorts(), key=lambda m: m.get("created_at", ""))[-10:]]
+    for target in targets:
+        path = Path(target)
+        if not path.exists():
+            path = config.DATA_DIR / "shorts" / target / "script.json"
+        data = json.loads(path.read_text())
+        meta_path = path.parent / "meta.json"
+        meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+        book = script_mod.load_book(meta.get("book") or data.get("book") or "courage-to-be-disliked")
+        lint = clarity.lint(data, book)
+        print(f"== {target} ({book['slug']}, old score {(meta.get('clarity') or {}).get('score', '-')})")
+        for line in script_mod._lines(data).splitlines():
+            print("   " + line)
+        result = None if free else script_mod.check_clarity(data)
+        if result:
+            print(f"   understood: {result['understood']}\n   score: {result['score']}/10")
+        for problem in clarity.as_text(lint + (result or {}).get("problems", [])):
+            print(f"   - {problem}")
+        if result:
+            print("   -> would be rewritten" if script_mod.needs_fix(result, lint) else "   -> passes")
 
 
 if __name__ == "__main__":

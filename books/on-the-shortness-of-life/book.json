@@ -5,14 +5,38 @@
   "school": "Stoicism",
   "public_domain": true,
   "summary": "A letter by the Roman philosopher Seneca: life is not short, we waste it. We guard our money but give away our time to everyone; we postpone living; busy people are the least alive; the past, studied and reflected on, is the part of life nobody can take from us.",
+  "style": "story",
+  "narrator": {
+    "voice": {
+      "elevenlabs": "XrExE9yKIg1WjnnlVkGX",
+      "piper": null
+    }
+  },
   "characters": {
-    "philosopher": {
-      "name": "The Philosopher",
-      "prompt": "THE PHILOSOPHER, a small elderly man with a round bald head, a short white beard, tiny round glasses, a long mustard-yellow cardigan over a teal shirt, brown trousers, big simple shoes, kind calm expression, holding a wooden walking cane"
-    },
-    "youth": {
-      "name": "The Youth",
-      "prompt": "THE YOUTH, a lanky young man around twenty with spiky messy dark-blue hair, big expressive eyes, a red zip hoodie with a white stripe on the sleeves, grey shorts, oversized white-and-orange sneakers, a small green backpack, slightly worried expression"
+    "theo": {
+      "name": "Theo",
+      "role": "main",
+      "personality": "a busy office worker who always says 'later'; tired, kind, too nice to say no",
+      "prompt": "THEO, a man around thirty with flat brown hair, a white shirt with a navy tie, dark-blue trousers, black shoes, a tired face",
+      "voice": {
+        "elevenlabs": "iP95p4xoKVk53GoZ742B",
+        "piper": 150
+      },
+      "look": {
+        "scale": 1.02,
+        "wide": 1.0,
+        "head": 1.0,
+        "skin": "#e0ac85",
+        "shoes": "#2b2b2b",
+        "mood": "tired",
+        "top": "#f2f2f2",
+        "tie": "#1f3a68",
+        "legs": "#22324f",
+        "shorts": "#22324f",
+        "hair_style": "flat",
+        "hair": "#5a3a22",
+        "shoe_tip": "#2b2b2b"
+      }
     }
   },
   "trends": {
