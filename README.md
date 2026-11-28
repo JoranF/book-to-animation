@@ -14,16 +14,17 @@ Philosopher and the Youth as recurring characters.
 | Step | What | How |
 | --- | --- | --- |
 | 0. Episode plan | Every book is split into chapters with a list of episodes. One episode is one narrow idea with its own hook, angle and format, so the Shorts do not all look alike | `books/<book>/episodes.json`, `b2a/plan.py` |
-| 1. Script | Hook, a fast conversation between the youth and the philosopher in our own words, original examples, no book quotes. Also describes every scene as a 3D "stage". | Claude API (`ANTHROPIC_API_KEY`), `b2a/llm.py` |
-| 2. Voice | Fixed voices with word timings for captions. A scene can be spoken by the narrator, the philosopher or the youth (`"speaker"`) | ElevenLabs Eleven v4 with `ELEVENLABS_API_KEY` (follows delivery tags like `[sighs]` and `[pause]` that the script writer puts in each line; falls back to Multilingual v2 if v4 is refused), else the free built-in Piper voice |
+| 1. Script | Hook, then one idea told around one everyday situation, in the book's own style and cast (a dialogue, a narrated story or a solo host, see `b2a/cast.py`), in our own words, no book quotes. Clarity is checked for free (`b2a/clarity.py`) and by a "first-time viewer". Also describes every scene as a 3D "stage". | Claude API (`ANTHROPIC_API_KEY`), `b2a/llm.py` |
+| 2. Voice | Fixed voices with word timings for captions. A scene is spoken by the narrator or one of the book's characters (`"speaker"`), each with the voice set in `book.json` | ElevenLabs Eleven v4 with `ELEVENLABS_API_KEY` (follows delivery tags like `[sighs]` and `[pause]` that the script writer puts in each line; falls back to Multilingual v2 if v4 is refused), else the free built-in Piper voice |
 | 3. Visuals | Real low-poly 3D: characters, sets, props and movements are built in code and rendered by headless Blender | `b2a/world.py` |
 | 4. Edit | Cuts on the voice, CRT look, word-by-word captions, chiptune music composed in code, loudness | FFmpeg |
 
 Because the pictures and the music are made on our own server, a Short only
 costs the script (Claude) and the voice (ElevenLabs): roughly $0.20 to $0.25,
 or nothing with the free voice and a ready-made script. The script is written
-in steps: the dialogue on `SCRIPT_MODEL` (Opus), a clarity check on
-`CHECK_MODEL` and the 3D staging on `STAGE_MODEL` (both Sonnet). `meta.json`
+in steps: the lines on `SCRIPT_MODEL` (Opus), free checks plus a clarity check on
+`CHECK_MODEL` (a score under `CLARITY_MIN` or any "major" problem sends the lines
+back, at most `CLARITY_ROUNDS` times, the clearest version is kept) and the 3D staging on `STAGE_MODEL` (both Sonnet). `meta.json`
 stores the cost per step (`cost_breakdown_usd`); the voice price is an
 assumption, see `.env.example`.
 Rendering takes roughly 6 to 10 minutes on 4 CPU cores, no GPU needed.
@@ -31,7 +32,7 @@ Rendering takes roughly 6 to 10 minutes on 4 CPU cores, no GPU needed.
 Characters, props and sets are kept in an asset library (`b2a/assets.py`):
 the fixed kit in code plus assets Claude makes (`ASSET_MODEL`) when a script
 needs something new. They are saved in `DATA_DIR/assets`, reused by name and
-tags, and can be marked for rebuild; the youth and the philosopher are locked.
+tags, and can be marked for rebuild; every book's recurring cast is locked.
 See `docs/asset-library.md` (Dutch), `/api/assets` and `python -m b2a.cli assets`.
 
 ### Episodes
@@ -58,12 +59,24 @@ still has episodes left, so an autopilot takes turns between books.
 For a new book: add `books/<slug>/book.json`, run
 `python -m b2a.cli plan --book <slug>`, read the plan through and commit it.
 
-### Characters that talk to each other
+### A cast and a style per book
 
-Every scene is one line with a `"speaker"`: narrator, philosopher or youth,
-each with their own voice. Scripts are written as a quick back-and-forth (the
-youth objects and jokes, the philosopher answers short), with the narrator
-only for bridges. In the 3D scene the speaker's mouth moves automatically,
+Not every book is a dialogue between a philosopher and a youth. `book.json`
+sets a `"style"` and a recurring cast (`b2a/cast.py`):
+
+| Style | Books | How it sounds |
+| --- | --- | --- |
+| `dialogue` | Courage to Be Disliked (youth + philosopher), The Prince (Rosa + the Advisor), Art of War (Kai + the General), Wisdom of Life (Zoe + the Grump) | two characters talk; one says what the viewer thinks, the other turns it around |
+| `story` | Enchiridion (Nia), On the Shortness of Life (Theo), Habit (Jamie) | a narrator tells a tiny story about one main character, who has 2-4 lines |
+| `solo` | Meditations (the Emperor), Beyond Good and Evil (the Provocateur) | one host talks straight to the viewer |
+
+Each character has a name, role, personality, a fixed low-poly `"look"`
+(saved once in the asset library and locked) and a `"voice"` (ElevenLabs voice
+id plus a Piper speaker). `ELEVENLABS_VOICE_<KEY>` overrides a voice.
+
+Every scene is one line with a `"speaker"`: the narrator or one of the book's
+characters, each with their own voice. In a dialogue book the lines are a
+quick back-and-forth, with the narrator only for bridges. In the 3D scene the speaker's mouth moves automatically,
 `"look_at"` turns actors toward each other, the listener gets a reaction
 (`startle`, `facepalm`, `shake_head`, `laugh`, `shrug`) and the camera cuts
 between a two-shot and close-ups with `"focus"`.

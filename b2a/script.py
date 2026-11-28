@@ -6,13 +6,14 @@ import re
 from pathlib import Path
 from typing import Any
 
-from . import assets, config, llm, music, plan as plan_mod, stage as stage_mod
+from . import assets, cast as cast_mod, clarity as clarity_mod, config, llm, music, plan as plan_mod, stage as stage_mod
 from .voice import strip_tags
 
 # The script is written in three steps (see write_script):
 # 1. WRITER_SYSTEM on SCRIPT_MODEL: what is said, by whom, and what we see.
-# 2. CHECK_SYSTEM on CHECK_MODEL: a first-time viewer says if they got it;
-#    unclear lines go back to the writer once.
+# 2. clarity.lint (free) + CHECK_SYSTEM on CHECK_MODEL: a first-time viewer says
+#    what they got; a low score or a major problem goes back to the writer
+#    (up to CLARITY_ROUNDS times, the clearest version is kept).
 # 3. STAGE_SYSTEM on STAGE_MODEL: the 3D stage of every scene (long JSON).
 # Splitting keeps the expensive model on the creative part only.
 
@@ -32,44 +33,54 @@ this series must still find this one new.
 curiosity, no greeting, no "did you know".
 - End with one question or one line that makes people comment or rewatch.
 
-Clarity comes first: a viewer scrolling past hears every line ONCE, with no \
-context and no rewatch. If they do not get it, they swipe.
-- Before writing, decide the idea in one plain sentence a 12-year-old would \
-understand ("idea" in the JSON). Every line must serve that sentence.
-- Build the whole Short on ONE concrete everyday situation the viewer has \
-lived (a group chat left on read, a job interview, a family dinner, a gym \
-mirror, a missed bus...). Follow that one situation from start to end. No \
-second example, no switching to an abstract case.
-- Plain spoken English: short common words, short sentences, "you". No \
-jargon or theory words (no "teleology", "aetiology", "inferiority complex", \
-"ego"...); say what it means instead. No metaphor on top of a metaphor.
-- Shape: hook (tension) -> the situation -> the youth says what most people \
-believe -> the philosopher turns it around with a question or a twist -> the \
-PAYOFF: one line that says the idea plainly, near the end -> what it means \
-for the viewer, or the closing question.
-- The payoff is said straight, not as a riddle or a clever pun. Someone who \
-only heard the payoff line must still get the idea.
-- Every "it", "that" and "this" points at something said in the line before. \
-No inside jokes, no references to other episodes, no names the viewer has \
-not heard.
+CLARITY. A viewer scrolling past hears every line ONCE, with no context and \
+no rewatch. If they have to think for one second, they swipe. Engagement \
+comes from tension and a payoff they actually get, never from being clever.
+1. Plan before you write (fill "plan" in the JSON):
+   - "idea": the idea in one plain sentence a 12-year-old would get.
+   - "situation": ONE concrete everyday moment the viewer has lived (a group \
+chat left on read, a job interview, a family dinner, a gym mirror, a missed \
+bus...), with a clear person, a clear thing that happens, and what is at \
+stake for them.
+   - "wrong_belief": what most people think in that moment.
+   - "payoff": the idea said straight, using the words of the situation \
+("Nobody at the gym is judging your body. They are all busy checking \
+their own."), not a riddle, not a pun.
+2. The order of the lines: hook (tension) -> the situation, said so clearly \
+that a viewer who missed the hook still knows who, where and what happened \
+-> the wrong belief, said out loud -> a turn (a question back, a twist, a \
+small test) -> the PAYOFF line, near the end -> what it means for the \
+viewer, or the closing question.
+3. Every line must make sense on its own when heard once:
+   - Name things. Instead of "it", "that" or "this" at the start of a line, \
+say the thing again ("the text", "your boss", "the gym").
+   - Say facts the viewer needs; never leave them to guess (if a second \
+person gets the same text, say it is from the same boss).
+   - No riddle lines ("Only one of you is awake.", "Which word says fired?"), \
+no slang the joke depends on, no inside jokes, no names the viewer has not \
+heard, no references to other episodes.
+   - Plain spoken English: short common words, short sentences, "you". No \
+theory words ({jargon}...); say what they mean instead. One picture per idea, \
+no metaphor on top of a metaphor.
+4. Stay in the one situation from start to end. No second example, no \
+switching to an abstract case or to "in life in general".
+5. The payoff line must still make the idea clear to someone who ONLY hears \
+that line. Say the idea twice in different words: once as the payoff, once \
+for the viewer at the end (or as the closing question).
 
-Engagement:
-- The Short is a CONVERSATION, not a lecture: at least half of the scenes \
-are the youth and the philosopher talking to each other, and each line \
-reacts to the line before it. The youth is impatient and a bit sarcastic: he \
-objects, cuts in, jokes, gets it wrong (the way the viewer would). The \
-philosopher stays calm and answers short, with a twist or a question back. \
-A character line is at most 12 words. No speeches, no "As I said". The \
-narrator only does quick set-ups and bridges (the hook may be said by a \
-character instead).
+ENGAGEMENT (keep it, clarity does not mean slow or boring):
 - Tension in the first two seconds, a new beat every 3 to 4 seconds, one \
-moment of friction or humour between the two, and the answer to the hook \
-only near the end.
+moment of friction or humour, and the answer to the hook only near the end.
+- A character line is at most 12 words; a narrator line at most 18. No \
+speeches, no "As I said".
 
-Characters (they appear on screen in a late-90s low-poly 3D game world):
+{style_rules}
+
+The cast of this book (they appear on screen in a late-90s low-poly 3D game \
+world). Only these speakers exist; each has their own voice:
 {characters}
 Each scene needs:
-- "speaker": "narrator", "philosopher" or "youth", each with their own voice.
+- "speaker": one of {speakers}.
 - "narration": the line, acted by a voice model that follows delivery tags \
 in square brackets. Start a line with one tag for the emotion when it helps \
 ([sighs], [laughs], [curious], [mischievously], [annoyed], [deadpan], \
@@ -81,47 +92,62 @@ shown in the captions and do not count as words. Everybody talks at a normal \
 conversational volume: never shout, scream or whisper, no WORDS IN CAPITALS \
 and no "!!" (the emotion comes from the words and the tag, not the volume).
 - "image": one sentence saying what we see, so a 3D artist can build it \
-from this kit: {kit}. When the situation really needs a concrete thing, place or extra person that is not in the kit (a phone, a classroom, a waiter), just name it plainly: it is built once and kept for later episodes. Whoever speaks must be in the picture (the narrator \
-speaks over any picture). Show the everyday situation and make the idea \
-visible as a simple picture (a weight, a door, a path, a tower of papers...). \
-Change the place at least twice.
+from this kit: {kit}. When the situation really needs a concrete thing, place \
+or extra (silent) person that is not in the kit (a phone, a classroom, a \
+waiter), just name it plainly: it is built once and kept for later episodes. \
+Whoever speaks must be in the picture (the narrator speaks over any picture). \
+Show the everyday situation and make the idea visible as a simple picture (a \
+weight, a door, a path, a tower of papers...). Change the place at least twice.
 
 Return ONLY JSON:
-{{"idea": "the idea in one plain sentence", \
+{{"plan": {{"idea": "...", "situation": "...", "wrong_belief": "...", "payoff": "..."}}, \
+"idea": "the idea in one plain sentence", \
 "title": "YouTube title under 60 chars", "hook": "the first sentence", \
 "hook_type": "question|bold_claim|contradiction|story|you_statement", \
 "description": "2 sentence YouTube description, may name the book", \
 "hashtags": ["#shorts", "..."], \
 "music_mood": "one of {moods}", \
-"scenes": [{{"speaker": "youth", "narration": "...", "image": "..."}}]}}"""
+"scenes": [{{"speaker": "...", "narration": "...", "image": "..."}}]}}"""
 
 CHECK_SYSTEM = """You test scripts of animated YouTube Shorts on viewers who \
 have never heard of the idea. Read the lines as a tired 16-year-old scrolling \
-at night who hears each line once. Be strict: if you have to think twice, it \
-is not clear.
+at night who hears each line ONCE, in order, with no pictures. Be strict: if \
+you have to think twice, it is not clear. A line that is fun but makes you \
+guess what it means is a problem.
+
+First write in your own words what you understood, before you judge. Then \
+judge every line: does it make sense the first time, on its own, after the \
+lines before it?
 
 Answer in JSON only:
 {"understood": "the idea in your own words, one sentence, as the viewer \
 would say it to a friend",
+"situation": "who it was about and what happened, in one sentence",
 "score": 1-10 (10 = every viewer gets the idea and the example at first \
-listen; 7 = clear with one weak spot; 4 or less = most would be lost),
-"problems": ["line N: what is confusing and why", "..."] (empty when clear; \
-look for jargon, abstract words, a missing step between two lines, an \
-unclear "it"/"that", a second example, a payoff that is a riddle, a joke \
-that needs context)}"""
+listen; 8 = clear, tiny weak spots only; 6 = they get the gist but stumble \
+twice; 4 or less = most would be lost),
+"problems": [{"line": N, "severity": "major" or "minor", "problem": "what \
+is confusing and why, and what the line should say instead"}]
+(empty when clear). "major" = a viewer misses or misreads the idea or the \
+situation here (a riddle at the key moment, a missing step between two \
+lines, a payoff that needs decoding, an unclear "it"/"that", a theory word, \
+a second example, a joke that needs context). "minor" = it slows them down \
+but they still follow.}"""
 
 STAGE_SYSTEM = """You are the 3D layout artist of an animated YouTube Shorts \
 channel in a late-90s low-poly game style. The script is finished: you \
 build the stage of every scene from a fixed kit. Never change a line.
 
-The characters:
+The characters of this book (the cast is fixed: never put a recurring \
+character from another book, such as the youth or the philosopher, in a scene \
+unless they are listed here):
 {characters}
 
 {guide}
 
 {library}
 
-NEW ASSETS: when a scene really needs a thing, a place or an extra person that is not in the kit or the library above, give it a short snake_case name, use that name like any other (as a prop "type", a "set" or an actor "who"), and describe it once in "new_assets": [{{"kind": "prop"|"set"|"character", "name": "smartphone", "description": "a black smartphone with a glowing blue screen", "tags": ["phone", "mobile", "screen"]}}]. It is modelled for you in the same low-poly style and saved, so every later episode reuses it. At most {max_new} new assets; prefer the kit and the library. A new prop stands on the floor at its "pos" [x, y] (optional "z" to put it on a desk, "scale", "turn" degrees). A new character moves like everyone else but does not speak; the youth and the philosopher are fixed and never remade.
+NEW ASSETS: when a scene really needs a thing, a place or an extra person that is not in the kit or the library above, give it a short snake_case name, use that name like any other (as a prop "type", a "set" or an actor "who"), and describe it once in "new_assets": [{{"kind": "prop"|"set"|"character", "name": "smartphone", "description": "a black smartphone with a glowing blue screen", "tags": ["phone", "mobile", "screen"]}}]. It is modelled for you in the same low-poly style and saved, so every later episode reuses it. At most {max_new} new assets; prefer the kit and the library. A new prop stands on the floor at its "pos" [x, y] (optional "z" to put it on a desk, "scale", "turn" degrees). A new character moves like everyone else but does not speak; the book's cast is fixed and never remade.
 
 To keep it short: when a scene uses the same set and the same props as the \
 scene before, write "props": "same" instead of repeating them.
@@ -133,11 +159,23 @@ Return ONLY JSON: {{"stages": [STAGE for scene 1, STAGE for scene 2, ...], \
 "new_assets": [...] (leave it out when nothing new is needed)}} with \
 exactly one stage per scene, in order."""
 
-KIT_SUMMARY = (
-    "places: " + ", ".join(stage_mod.SETS) + "; people: the youth, the philosopher, a father, "
-    "faceless grey people; things: " + ", ".join(stage_mod.PROPS) + "; the people can " +
-    ", ".join(a.replace("_", " ") for a in stage_mod.ACTIONS)
-)
+def kit_summary(book: dict[str, Any] | None = None) -> str:
+    cast = ", ".join(c.get("name", k) for k, c in cast_mod.characters(book or {}).items()) or "the youth, the philosopher"
+    return ("places: " + ", ".join(stage_mod.SETS) + f"; people: {cast}, a father, "
+            "faceless grey people; things: " + ", ".join(stage_mod.PROPS) + "; the people can " +
+            ", ".join(a.replace("_", " ") for a in stage_mod.ACTIONS))
+
+
+KIT_SUMMARY = kit_summary()
+
+# Examples for the writer of theory words to avoid (the full list is in clarity.py).
+JARGON_EXAMPLES = '"teleology", "inferiority complex", "ego", "dichotomy of control", "virtue", "judgment"'
+
+
+def allowed_speakers(script: dict[str, Any], book: dict[str, Any] | None = None) -> list[str]:
+    if book is not None:
+        return cast_mod.speakers(book)
+    return list(script.get("voices") or config.SPEAKERS)
 
 
 def _extract_json(text: str) -> dict[str, Any]:
@@ -149,6 +187,9 @@ def _extract_json(text: str) -> dict[str, Any]:
 
 def validate(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]:
     scenes = script.get("scenes") or []
+    speakers = allowed_speakers(script, book)
+    script["voices"] = cast_mod.voices(book)       # the voice of every speaker of this book
+    script["style"] = cast_mod.style(book)
     if not 5 <= len(scenes) <= 16:
         raise ValueError(f"Expected 5-16 scenes, got {len(scenes)}")
     for number, scene in enumerate(scenes, 1):
@@ -157,7 +198,7 @@ def validate(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"Scene {number} is missing 'narration'")
         scene["voice_text"] = spoken                 # with [tags], for the voice
         scene["narration"] = strip_tags(spoken)      # clean, for captions and timing
-        if scene.get("speaker") not in config.SPEAKERS:
+        if scene.get("speaker") not in speakers:
             scene["speaker"] = "narrator"
         try:
             scene["stage"] = stage_mod.validate(scene.get("stage") or dict(stage_mod.DEFAULT))
@@ -179,16 +220,20 @@ def validate(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]:
     return script
 
 
-def validate_dialogue(script: dict[str, Any]) -> dict[str, Any]:
+def validate_dialogue(script: dict[str, Any], book: dict[str, Any] | None = None) -> dict[str, Any]:
     """Check the writer's part (lines, speakers) before anything is staged."""
     scenes = script.get("scenes") or []
+    speakers = allowed_speakers(script, book)
     if not 5 <= len(scenes) <= 16:
         raise ValueError(f"Expected 8-12 scenes, got {len(scenes)}")
     for number, scene in enumerate(scenes, 1):
         if not strip_tags(str(scene.get("voice_text") or scene.get("narration") or "")):
             raise ValueError(f"Scene {number} is missing 'narration'")
-        if scene.get("speaker") not in config.SPEAKERS:
+        if not scene.get("speaker"):
             scene["speaker"] = "narrator"
+        if scene["speaker"] not in speakers:
+            raise ValueError(f"Scene {number}: '{scene['speaker']}' is not in this book's cast; "
+                             f"the speaker must be one of {speakers}")
     words = sum(len(strip_tags(str(s.get("voice_text") or s.get("narration"))).split()) for s in scenes)
     if not 60 <= words <= 135:
         raise ValueError(f"Narration has {words} words, expected 80-105")
@@ -217,7 +262,8 @@ def _lines(script: dict[str, Any]) -> str:
 
 
 def check_clarity(script: dict[str, Any]) -> dict[str, Any]:
-    """A first-time viewer rates how clear the lines are (score 1-10, problems per line)."""
+    """A first-time viewer rates how clear the lines are: score 1-10 and the
+    problems per line, each "major" (the idea or the situation gets lost) or "minor"."""
     def check(data: dict[str, Any]) -> dict[str, Any]:
         score = data.get("score")
         if not isinstance(score, (int, float)) or isinstance(score, bool):
@@ -225,8 +271,19 @@ def check_clarity(script: dict[str, Any]) -> dict[str, Any]:
         problems = data.get("problems") or []
         if not isinstance(problems, list):
             raise ValueError("'problems' must be a list")
+        out = []
+        for p in problems[:10]:
+            if isinstance(p, dict):
+                line = p.get("line") if isinstance(p.get("line"), int) else None
+                out.append({"line": line, "severity": "major" if p.get("severity") == "major" else "minor",
+                            "problem": str(p.get("problem") or "")})
+            else:                      # an older answer: a plain string per problem
+                text = str(p)
+                match = re.match(r"\s*line\s+(\d+)\s*:\s*(.*)", text, re.I)
+                out.append({"line": int(match.group(1)) if match else None, "severity": "minor",
+                            "problem": match.group(2) if match else text})
         return {"score": max(1, min(int(round(score)), 10)), "understood": str(data.get("understood") or ""),
-                "problems": [str(p) for p in problems][:8]}
+                "situation": str(data.get("situation") or ""), "problems": out}
 
     user = f"The lines of the Short, in order:\n{_lines(script)}"
     result, _ = _ask_json(CHECK_SYSTEM, [{"role": "user", "content": user}], check,
@@ -235,12 +292,33 @@ def check_clarity(script: dict[str, Any]) -> dict[str, Any]:
     return result
 
 
+def needs_fix(clarity: dict[str, Any], lint: list[dict[str, Any]]) -> bool:
+    """Rewrite when the score is under CLARITY_MIN, or when the viewer or the free
+    checks found a major problem (a 7 with a riddle at the payoff is not good enough)."""
+    majors = [p for p in clarity.get("problems", []) + lint if p.get("severity") == "major"]
+    return clarity["score"] < config.CLARITY_MIN or bool(majors)
+
+
+def _fix_request(script: dict[str, Any], clarity: dict[str, Any], lint: list[dict[str, Any]]) -> str:
+    idea = (script.get("plan") or {}).get("idea") or script.get("idea") or ""
+    problems = clarity_mod.as_text(clarity.get("problems", [])) + clarity_mod.as_text(lint)
+    return ("A test viewer heard these lines once.\n"
+            f"You wanted them to get: \"{idea}\"\n"
+            f"They understood: \"{clarity['understood']}\" (about: \"{clarity.get('situation', '')}\"), "
+            f"clarity {clarity['score']}/10.\n"
+            "What went wrong, line by line:\n" + "\n".join(f"- {p}" for p in problems) +
+            "\nRewrite the lines so this viewer gets the idea and the situation at first listen. Fix every major "
+            "problem; replace a riddle with the plain statement. Keep what works: the hook, the cast, the tension "
+            "and the humour, and every rule. Return the full JSON only.")
+
+
 def stage_scenes(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]:
     """Build the 3D stage of every scene that has none yet (on STAGE_MODEL)."""
     scenes = script["scenes"]
     if all(isinstance(s.get("stage"), dict) for s in scenes):
         return script                                # hand-made, or already staged
-    characters = "\n".join(f'- "{key}": {c["prompt"]}' for key, c in book["characters"].items())
+    characters = cast_mod.looks(book)
+    own_cast = set(cast_mod.characters(book))
     brief = [{"scene": i, "speaker": s["speaker"], "line": strip_tags(str(s.get("voice_text") or s["narration"])),
               "words": len(strip_tags(str(s.get("voice_text") or s["narration"])).split()), "image": s.get("image", "")}
              for i, s in enumerate(scenes, 1)]
@@ -266,6 +344,10 @@ def stage_scenes(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]
                 stage = stage_mod.validate(stage, library)
             except ValueError as exc:
                 raise ValueError(f"Scene {number} stage: {exc}") from exc
+            for actor in stage["actors"]:
+                if actor["who"] not in own_cast and _recurring(actor["who"]):
+                    raise ValueError(f"Scene {number}: '{actor['who']}' is a recurring character of another book; "
+                                     f"this book's cast is {sorted(own_cast)} (or a silent extra)")
             if scene["speaker"] != "narrator" and scene["speaker"] not in {a["who"] for a in stage["actors"]}:
                 raise ValueError(f"Scene {number}: the speaker '{scene['speaker']}' must be an actor in the stage")
             out.append(stage)
@@ -281,6 +363,12 @@ def stage_scenes(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]
     if made:
         script["assets_made"] = made
     return script
+
+
+def _recurring(name: str) -> bool:
+    """A locked character: the youth, the philosopher or another book's cast."""
+    asset = assets.get("character", name)
+    return bool(asset and asset.get("locked"))
 
 
 def ensure_assets(new: Any, made: list[dict[str, Any]], short_id: str | None = None) -> dict[str, str]:
@@ -340,10 +428,8 @@ def write_script(book: dict[str, Any], episode: dict[str, Any], learnings: str =
                  avoid: list[str] | None = None, trends_brief: str = "",
                  previous: dict[str, Any] | None = None, feedback: str = "") -> dict[str, Any]:
     """Write the script for one episode (see plan.py for what an episode is):
-    the dialogue, a clarity check (one fix round when unclear), then the staging."""
-    characters = "\n".join(
-        f'- "{key}": {c["prompt"]}' for key, c in book["characters"].items()
-    )
+    the lines (in the book's own style and cast, see cast.py), a clarity check
+    with free checks and a test viewer (up to CLARITY_ROUNDS rewrites), then the staging."""
     fmt = episode.get("format") if episode.get("format") in plan_mod.FORMATS else "reframe"
     user = (
         f"Book: {book['title']} ({book.get('school', '')}).\n"
@@ -356,7 +442,7 @@ def write_script(book: dict[str, Any], episode: dict[str, Any], learnings: str =
         user += f"The one idea and angle: {episode['angle']}\n"
     if episode.get("hook"):
         user += f"Planned hook (keep it or make it sharper): {episode['hook']}\n"
-    user += f"Format \"{fmt}\": {plan_mod.FORMATS[fmt]}\n"
+    user += f"Format \"{fmt}\": {plan_mod.format_text(fmt, cast_mod.style(book))}\n"
     if avoid:
         user += ("\nHooks of Shorts we already made. Yours must sound and be built "
                  "differently, with a different example and opening scene:\n"
@@ -383,26 +469,46 @@ def write_script(book: dict[str, Any], episode: dict[str, Any], learnings: str =
             "Write a new version that does what the feedback asks. Keep what the feedback does "
             "not mention when it worked; every hard rule above still applies.\n"
         )
-    system = WRITER_SYSTEM.format(characters=characters, kit=KIT_SUMMARY, moods="|".join(music.MOODS))
-    script, convo = _ask_json(system, [{"role": "user", "content": user}], validate_dialogue,
+    system = WRITER_SYSTEM.format(characters=cast_mod.describe(book), style_rules=cast_mod.style_rules(book),
+                                  speakers=", ".join(f'"{k}"' for k in cast_mod.speakers(book)),
+                                  kit=kit_summary(book), jargon=JARGON_EXAMPLES, moods="|".join(music.MOODS))
+    check = lambda data: validate_dialogue(data, book)  # noqa: E731
+    script, convo = _ask_json(system, [{"role": "user", "content": user}], check,
                               model=config.SCRIPT_MODEL, effort=config.SCRIPT_EFFORT, step="script")
 
     if config.CLARITY_MIN > 0:
         try:
-            clarity = check_clarity(script)
-            if clarity["score"] < config.CLARITY_MIN:
-                fix = ("A test viewer heard these lines once and understood: "
-                       f"\"{clarity['understood']}\" (clarity {clarity['score']}/10).\n"
-                       "What confused them:\n" + "\n".join(f"- {p}" for p in clarity["problems"]) +
-                       "\nRewrite the lines so this viewer gets the idea at first listen. Keep the hook, "
-                       "the characters and every rule. Return the full JSON only.")
-                script, _ = _ask_json(system, convo + [{"role": "user", "content": fix}], validate_dialogue,
-                                      model=config.SCRIPT_MODEL, effort="medium", step="script_fix")
-                clarity = {**check_clarity(script), "before": clarity["score"]}
-            script["clarity"] = clarity
+            script = improve_clarity(script, book, system, convo)
         except RuntimeError as exc:      # the check is a safety net, never a reason to stop
             print(f"[script] clarity check skipped: {exc}")
+    cast_mod.ensure_assets(book)         # the book's recurring characters exist and are locked
     return validate(stage_scenes(script, book), book)
+
+
+def improve_clarity(script: dict[str, Any], book: dict[str, Any], system: str,
+                    convo: list[dict[str, Any]]) -> dict[str, Any]:
+    """Test the lines on a first-time viewer; rewrite up to CLARITY_ROUNDS times and
+    keep the clearest version."""
+    lint = clarity_mod.lint(script, book)
+    clarity = check_clarity(script)
+    first = clarity["score"]
+    best = (clarity["score"], script, clarity, lint)
+    rounds = 0
+    check = lambda data: validate_dialogue(data, book)  # noqa: E731
+    while needs_fix(clarity, lint) and rounds < max(config.CLARITY_ROUNDS, 0):
+        rounds += 1
+        convo = convo + [{"role": "user", "content": _fix_request(script, clarity, lint)}]
+        script, convo = _ask_json(system, convo, check, model=config.SCRIPT_MODEL, effort="medium",
+                                  step="script_fix")
+        lint = clarity_mod.lint(script, book)
+        clarity = check_clarity(script)
+        if clarity["score"] >= best[0]:
+            best = (clarity["score"], script, clarity, lint)
+    _, script, clarity, lint = best
+    script["clarity"] = {**clarity, "lint": clarity_mod.as_text(lint)}
+    if rounds:
+        script["clarity"].update(before=first, rounds=rounds)
+    return script
 
 
 def load_book(slug: str) -> dict[str, Any]:

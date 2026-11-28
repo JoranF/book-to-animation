@@ -24,6 +24,10 @@ Stand: 27-11-2026. Werk dit bij als iets klaar is of erbij komt.
   Claude-aanroep. Bij de eerste Short die iets nieuws vraagt: preview bekijken in
   *Asset library* op book.joranit.com en zo nodig "Rebuild" met een notitie.
 - De stemprijs in `meta.json` is een aanname (`PRICE_TTS_PER_1K_CHARS`).
+- Cast per boek en strengere duidelijkheidscheck (PR "Script per boek") zijn met mocks
+  en echte Blender-renders van de 11 nieuwe personages getest, nog niet met echte
+  Claude- en ElevenLabs-aanroepen. Bij de eerste Short van een nieuw boek: luister of
+  de stemmen passen en kijk `clarity` (score, rounds) en de kosten van `script_fix` na.
 
 ## Open
 

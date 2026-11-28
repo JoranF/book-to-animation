@@ -5,14 +5,64 @@
   "school": "Strategy",
   "public_domain": true,
   "summary": "An ancient Chinese treatise on strategy: the best victory is won without fighting, know yourself and your opponent, win first and then fight, use deception, avoid strength and attack weakness, adapt like water, and never let anger or pride make your decisions.",
+  "style": "dialogue",
+  "narrator": {
+    "voice": {
+      "elevenlabs": "nPczCjzI2devNBz1zQrb",
+      "piper": null
+    }
+  },
   "characters": {
-    "philosopher": {
-      "name": "The Philosopher",
-      "prompt": "THE PHILOSOPHER, a small elderly man with a round bald head, a short white beard, tiny round glasses, a long mustard-yellow cardigan over a teal shirt, brown trousers, big simple shoes, kind calm expression, holding a wooden walking cane"
+    "kai": {
+      "name": "Kai",
+      "role": "asks",
+      "personality": "a hot-headed rookie who wants to win every fight right now, loud, competitive, funny when he loses",
+      "prompt": "KAI, a stocky young man with spiky black hair, an orange sports top with a white stripe, black shorts, red sneakers, an angry determined face",
+      "voice": {
+        "elevenlabs": "SOYHLrjzK2X1ezoPC6cr",
+        "piper": 40
+      },
+      "look": {
+        "scale": 1.0,
+        "wide": 1.15,
+        "head": 1.0,
+        "skin": "#c98f65",
+        "shoes": "#c0392b",
+        "mood": "angry",
+        "top": "#e8742a",
+        "stripe": "#ffffff",
+        "legs": "#c98f65",
+        "shorts": "#222222",
+        "shoe_tip": "#f4f4f4",
+        "hair_style": "spikes",
+        "hair": "#151515"
+      }
     },
-    "youth": {
-      "name": "The Youth",
-      "prompt": "THE YOUTH, a lanky young man around twenty with spiky messy dark-blue hair, big expressive eyes, a red zip hoodie with a white stripe on the sleeves, grey shorts, oversized white-and-orange sneakers, a small green backpack, slightly worried expression"
+    "general": {
+      "name": "The General",
+      "role": "answers",
+      "personality": "a calm old strategist who never raises her voice; she wins by thinking first and answers with one sharp question",
+      "prompt": "THE GENERAL, a small old woman with a grey hair bun, a long olive-green coat over a tan shirt, brown trousers, sturdy brown boots, a calm sharp look",
+      "voice": {
+        "elevenlabs": "pFZP5JQG7iQjIQuC4Bku",
+        "piper": 90
+      },
+      "look": {
+        "scale": 0.82,
+        "wide": 1.1,
+        "head": 1.1,
+        "skin": "#e6b998",
+        "shoes": "#4a3424",
+        "mood": "calm",
+        "top": "#5b6b3a",
+        "coat": true,
+        "shirt": "#c9a66b",
+        "legs": "#5a4030",
+        "shorts": "#5a4030",
+        "hair_style": "bun",
+        "hair": "#b8b8b8",
+        "shoe_tip": "#4a3424"
+      }
     }
   },
   "trends": {

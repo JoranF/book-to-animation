@@ -5,16 +5,71 @@
   "school": "Pessimist philosophy",
   "public_domain": true,
   "summary": "Schopenhauer's practical guide to a bearable life: happiness depends mostly on what you are (health, mind, character), less on what you have and least on what others think of you. Avoid pain rather than chase pleasure, learn to enjoy solitude, limit your desires, and stop letting other people's opinions run your life.",
-  "characters": {
-    "philosopher": {
-      "name": "The Philosopher",
-      "prompt": "THE PHILOSOPHER, a small elderly man with a round bald head, a short white beard, tiny round glasses, a long mustard-yellow cardigan over a teal shirt, brown trousers, big simple shoes, kind calm expression, holding a wooden walking cane"
-    },
-    "youth": {
-      "name": "The Youth",
-      "prompt": "THE YOUTH, a lanky young man around twenty with spiky messy dark-blue hair, big expressive eyes, a red zip hoodie with a white stripe on the sleeves, grey shorts, oversized white-and-orange sneakers, a small green backpack, slightly worried expression"
+  "style": "dialogue",
+  "narrator": {
+    "voice": {
+      "elevenlabs": "SAz9YHcvj6GT2YYXdXww",
+      "piper": null
     }
   },
+  "characters": {
+    "zoe": {
+      "name": "Zoe",
+      "role": "asks",
+      "personality": "a cheerful influencer who chases likes, new stuff and other people's approval; bubbly, quick, a bit dramatic",
+      "prompt": "ZOE, a young woman with a blonde hair bun, a bright pink top with a white stripe, light-blue trousers, white sneakers, a big happy face",
+      "voice": {
+        "elevenlabs": "cgSgspJ2msm6clMCkdW9",
+        "piper": 110
+      },
+      "look": {
+        "scale": 0.92,
+        "wide": 0.92,
+        "head": 1.0,
+        "skin": "#f0c6a4",
+        "shoes": "#f4f4f4",
+        "mood": "happy",
+        "top": "#e84a8a",
+        "stripe": "#ffffff",
+        "legs": "#8ab6e0",
+        "shorts": "#8ab6e0",
+        "hair_style": "bun",
+        "hair": "#f2c94c",
+        "shoe_tip": "#f4f4f4"
+      }
+    },
+    "grump": {
+      "name": "The Grump",
+      "role": "answers",
+      "personality": "a grumpy old neighbour who expects little from life and is oddly content; deadpan, blunt, secretly kind",
+      "prompt": "THE GRUMP, an old man with flat white hair, a bushy grey beard and round glasses, a long brown coat over a grey shirt, dark trousers, slippers, a tired deadpan face",
+      "voice": {
+        "elevenlabs": "pqHfZKP75CvOlQylNhV4",
+        "piper": 70
+      },
+      "look": {
+        "scale": 0.9,
+        "wide": 1.2,
+        "head": 1.1,
+        "skin": "#e8b896",
+        "shoes": "#5a3e2b",
+        "mood": "tired",
+        "top": "#6b4a2f",
+        "coat": true,
+        "shirt": "#8a8f98",
+        "legs": "#3f444d",
+        "shorts": "#3f444d",
+        "hair_style": "flat",
+        "hair": "#f0f0f0",
+        "beard": "#b0b0b0",
+        "glasses": true,
+        "shoe_tip": "#5a3e2b"
+      }
+    }
+  },
+  "avoid_words": [
+    "eudaemonology"
+  ],
   "trends": {
     "queries": [
       "schopenhauer",

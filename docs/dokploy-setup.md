@@ -70,12 +70,13 @@ YouTube en TikTok koppelen: zie [postiz-en-publiceren.md](postiz-en-publiceren.m
    | `SCRIPT_MODEL` / `SCRIPT_EFFORT` | nee | Schrijft de dialoog. Standaard `claude-opus-5-5`, `high` |
    | `STAGE_MODEL` / `STAGE_EFFORT` | nee | Maakt de 3D-regie per scène. Standaard `claude-sonnet-5-5`, `medium` (goedkoopst: `claude-haiku-5-5`) |
    | `CHECK_MODEL` / `CHECK_EFFORT` | nee | Duidelijkheidscheck. Standaard `claude-sonnet-5-5`, `low` |
-   | `CLARITY_MIN` | nee | Score (1-10) waaronder de schrijver één herkansing krijgt. Standaard 7, `0` = check uit |
+   | `CLARITY_MIN` | nee | Score (1-10) waaronder de schrijver herschrijft (een "major" probleem altijd). Standaard 8, `0` = check uit. Let op: een waarde uit het dashboard wint |
+   | `CLARITY_ROUNDS` | nee | Hoe vaak de schrijver maximaal herschrijft. Standaard 2 |
    | `ASSET_MODEL` / `ASSET_EFFORT` | nee | Maakt nieuwe props, sets en personages voor de asset library. Standaard `claude-sonnet-5-5`, `medium` |
    | `ASSET_MAX_NEW` | nee | Hoeveel nieuwe assets één Short mag laten maken. Standaard 3, `0` = alleen kit en bibliotheek |
    | `ASSET_PREVIEWS` | nee | `0` = geen preview-PNG renderen bij nieuwe assets. Standaard aan |
    | `ANALYSIS_MODEL` / `ANALYSIS_EFFORT` | nee | Trend-brief en playbook. Standaard `claude-sonnet-5-5`, `medium` |
-   | `ELEVENLABS_VOICE_NARRATOR` / `_PHILOSOPHER` / `_YOUTH` | nee | Voice-id's per personage |
+   | `ELEVENLABS_VOICE_<NAAM>` | nee | Voice-id van een personage, wint van `book.json` in elk boek (bijv. `_NARRATOR`, `_PHILOSOPHER`, `_YOUTH`, `_EMPEROR`) |
    | `ELEVENLABS_MODEL`, `ELEVENLABS_FALLBACK_MODEL`, `ELEVENLABS_STABILITY` | nee | Standaard `eleven_v4`, `eleven_multilingual_v2`, 0.5 (natuurlijk; lager = meer acteren maar wildere volumesprongen) |
    | `TTS_BACKEND` | nee | `auto`, `elevenlabs` of `piper` |
    | `SFX_VOLUME`, `SFX_VARY`, `MUSIC_VOLUME` | nee | Mixniveaus (0.25 / 1 / 0.16) |

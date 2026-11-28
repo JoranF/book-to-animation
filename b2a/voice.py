@@ -7,8 +7,9 @@ Two ways to get a voice:
 TTS_BACKEND=auto (default) picks the best one that has a key and falls back to
 piper when a paid voice is not available.
 
-A scene may say who speaks with "speaker": narrator (default), philosopher or
-youth.
+A scene says who speaks with "speaker": the narrator (default) or one of the
+book's characters. The script carries "voices" ({speaker: {"elevenlabs": id,
+"piper": n}}, see cast.py), so every book can have its own cast and voices.
 """
 from __future__ import annotations
 
@@ -113,9 +114,18 @@ def piper_model() -> Path:
     return path
 
 
-def speaker_of(scene: dict[str, Any]) -> str:
+def speaker_of(scene: dict[str, Any], script: dict[str, Any] | None = None) -> str:
     speaker = scene.get("speaker") or "narrator"
-    return speaker if speaker in config.SPEAKERS else "narrator"
+    known = (script or {}).get("voices") or {}
+    return speaker if speaker in known or speaker in config.SPEAKERS else "narrator"
+
+
+def voice_for(script: dict[str, Any], speaker: str, backend: str) -> Any:
+    """The voice of a speaker in this script: the book's cast first, then the defaults."""
+    own = ((script.get("voices") or {}).get(speaker) or {})
+    if backend == "elevenlabs":
+        return own.get("elevenlabs") or config.ELEVENLABS_VOICES.get(speaker) or config.ELEVENLABS_VOICES["narrator"]
+    return own["piper"] if "piper" in own else config.PIPER_SPEAKERS.get(speaker)
 
 
 LEVEL_LINE = ("aresample=44100,"
@@ -153,7 +163,7 @@ def voice_piper(script: dict[str, Any], out_dir: Path, audio_duration: Callable[
         part = parts_dir / f"{i:02d}.wav"
         cmd = [sys.executable, "-m", "piper", "-m", str(piper_model()), "-f", str(part),
                "--length-scale", str(config.PIPER_LENGTH_SCALE), "--sentence-silence", "0.18"]
-        speaker = config.PIPER_SPEAKERS.get(speaker_of(scene))
+        speaker = voice_for(script, speaker_of(scene, script), "piper")
         speaker = config.PIPER_SPEAKER if speaker is None else speaker
         if speaker is not None:
             cmd += ["-s", str(speaker)]
@@ -238,11 +248,11 @@ def _elevenlabs_run(script: dict[str, Any], out_dir: Path, audio_duration: Calla
         else:
             body["text"] = text
             # Neighbouring lines keep the melody natural across scene cuts.
-            if i > 0 and speaker_of(scenes[i - 1]) == speaker_of(scene):
+            if i > 0 and speaker_of(scenes[i - 1], script) == speaker_of(scene, script):
                 body["previous_text"] = scenes[i - 1]["narration"].strip()
-            if i + 1 < len(scenes) and speaker_of(scenes[i + 1]) == speaker_of(scene):
+            if i + 1 < len(scenes) and speaker_of(scenes[i + 1], script) == speaker_of(scene, script):
                 body["next_text"] = scenes[i + 1]["narration"].strip()
-        voice_id = config.ELEVENLABS_VOICES[speaker_of(scene)]
+        voice_id = voice_for(script, speaker_of(scene, script), "elevenlabs")
         resp = requests.post(
             f"https://api.elevenlabs.io/v1/text-to-speech/{voice_id}/with-timestamps",
             params={"output_format": "mp3_44100_128"},
@@ -259,7 +269,7 @@ def _elevenlabs_run(script: dict[str, Any], out_dir: Path, audio_duration: Calla
         timed = align_to_script(text, timed) if len(timed) == len(text.split()) else even_timings(text, seconds)
         words += [{"text": w["text"], "start": w["start"] + cursor, "end": w["end"] + cursor} for w in timed]
         # A beat of silence when the other person answers, less inside one turn.
-        gap = 0.16 if i + 1 < len(scenes) and speaker_of(scenes[i + 1]) != speaker_of(scene) else 0.08
+        gap = 0.16 if i + 1 < len(scenes) and speaker_of(scenes[i + 1], script) != speaker_of(scene, script) else 0.08
         gaps.append(gap)
         cursor += seconds + gap
         parts.append(part)

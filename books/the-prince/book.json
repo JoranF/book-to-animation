@@ -5,16 +5,72 @@
   "school": "Political philosophy and power",
   "public_domain": true,
   "summary": "A Renaissance handbook on how rulers gain and keep power: be realistic about how people act rather than how they should act, it is safer to be feared than loved if you can't be both, appear virtuous but act as needed, rely on yourself not on luck or allies, and prepare in calm times for the storm.",
-  "characters": {
-    "philosopher": {
-      "name": "The Philosopher",
-      "prompt": "THE PHILOSOPHER, a small elderly man with a round bald head, a short white beard, tiny round glasses, a long mustard-yellow cardigan over a teal shirt, brown trousers, big simple shoes, kind calm expression, holding a wooden walking cane"
-    },
-    "youth": {
-      "name": "The Youth",
-      "prompt": "THE YOUTH, a lanky young man around twenty with spiky messy dark-blue hair, big expressive eyes, a red zip hoodie with a white stripe on the sleeves, grey shorts, oversized white-and-orange sneakers, a small green backpack, slightly worried expression"
+  "style": "dialogue",
+  "narrator": {
+    "voice": {
+      "elevenlabs": "nPczCjzI2devNBz1zQrb",
+      "piper": null
     }
   },
+  "characters": {
+    "rosa": {
+      "name": "Rosa",
+      "role": "asks",
+      "personality": "just promoted to team lead at 28, wants everyone to like her, nervous, honest, a bit naive, says what the viewer thinks",
+      "prompt": "ROSA, a young woman around 28 with dark-brown hair in a bun, a blue blazer over a white shirt, dark grey trousers, black shoes, a slightly worried face",
+      "voice": {
+        "elevenlabs": "EXAVITQu4vr4xnSDxMaL",
+        "piper": 30
+      },
+      "look": {
+        "scale": 0.95,
+        "wide": 0.95,
+        "head": 1.0,
+        "skin": "#d9a27c",
+        "shoes": "#2b2b2b",
+        "mood": "worried",
+        "top": "#2f5fa7",
+        "coat": true,
+        "shirt": "#f4f4f4",
+        "legs": "#3a3d45",
+        "shorts": "#3a3d45",
+        "hair_style": "bun",
+        "hair": "#4a2c1a",
+        "shoe_tip": "#2b2b2b"
+      }
+    },
+    "advisor": {
+      "name": "The Advisor",
+      "role": "answers",
+      "personality": "a sly old court advisor who has seen every power game; dry, amused, brutally realistic, answers in short whispers and questions",
+      "prompt": "THE ADVISOR, a thin old man with slick grey hair and a short grey beard, a long black coat over a deep red shirt, black trousers, pointed black shoes, a knowing smirk",
+      "voice": {
+        "elevenlabs": "N2lVS1w4EtoT3dr4eOWO",
+        "piper": 60
+      },
+      "look": {
+        "scale": 0.92,
+        "wide": 0.9,
+        "head": 1.05,
+        "skin": "#e3b896",
+        "shoes": "#2b2b2b",
+        "mood": "smirk",
+        "top": "#1e1e24",
+        "coat": true,
+        "shirt": "#8c1c2c",
+        "legs": "#1e1e24",
+        "shorts": "#1e1e24",
+        "hair_style": "flat",
+        "hair": "#9a9aa0",
+        "beard": "#9a9aa0",
+        "shoe_tip": "#2b2b2b"
+      }
+    }
+  },
+  "avoid_words": [
+    "principality",
+    "principalities"
+  ],
   "trends": {
     "queries": [
       "machiavelli the prince",

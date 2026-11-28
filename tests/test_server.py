@@ -61,7 +61,7 @@ def test_every_book_plan_is_valid():
     seen = set()
     for slug in slugs:
         book = script.load_book(slug)
-        assert book["slug"] == slug and set(book["characters"]) == {"philosopher", "youth"}
+        assert book["slug"] == slug and book["characters"]
         eps = plan.episodes(slug)
         assert len(eps) >= 14
         for ep in eps:
