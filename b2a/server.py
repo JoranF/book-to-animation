@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
-from . import assets, config, learn, music, pipeline, plan as plan_mod, script as script_mod, settings, trends
+from . import abtest, assets, config, learn, music, pipeline, plan as plan_mod, script as script_mod, settings, trends
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -303,6 +303,24 @@ def remove_note(note_id: str) -> dict[str, Any]:
     return {"notes": learn.delete_note(note_id)}
 
 
+@app.get("/api/abtest", dependencies=[Depends(auth)])
+def get_abtest() -> dict[str, Any]:
+    """A/B test of the art style (remaster vs classic): the mode, the numbers per style and the verdict."""
+    res = abtest.results(pipeline.list_shorts())
+    res["next"] = abtest.choose(pipeline.list_shorts())
+    return res
+
+
+@app.put("/api/abtest", dependencies=[Depends(auth)])
+def put_abtest(body: dict[str, Any]) -> dict[str, Any]:
+    """{"mode": "auto" | "ab" | "remaster" | "classic"}"""
+    try:
+        abtest.set_mode(str(body.get("mode")))
+    except ValueError as exc:
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+    return get_abtest()
+
+
 @app.get("/api/settings/models", dependencies=[Depends(auth)])
 def get_model_settings() -> dict[str, Any]:
     """Which Claude model and effort each step uses, with the choices and their prices."""
@@ -528,6 +546,10 @@ video{width:100%;border-radius:8px;background:#000}small{color:#aaa}.job{padding
 <details id=models><summary>Claude models per step</summary><form onsubmit="saveModels(event)"><div id=modelrows></div>
 <label>Clarity minimum (0 = check off) <input name=clarity_min type=number min=0 max=10></label>
 <button>Save models</button> <small id=modelmsg></small></form></details>
+<details id=abbox><summary>A/B test: art style (remaster vs classic)</summary>
+<small>Every new Short gets one style; YouTube/TikTok numbers decide which one wins. auto = 50/50 until both have enough Shorts with numbers, then the leader gets most Shorts and the other keeps being tested. ab = always 50/50.</small>
+<p><select id=abmode onchange="saveAb()"><option value=auto>auto (test, then favour the winner)</option><option value=ab>ab (always 50/50)</option><option value=remaster>only remaster</option><option value=classic>only classic</option></select> <small id=abnext></small></p>
+<div id=abrows></div></details>
 <details id=assetbox><summary>Asset library (characters, props, sets)</summary>
 <small>Built-in assets are the fixed kit; generated ones were made by Claude when a script needed them and are reused in every Short.
 Rebuild = made again the next time a Short uses it (or now). The recurring cast of each book (from its book.json) is locked.</small>
@@ -553,7 +575,7 @@ const esc0=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 async function load(){const d=await (await fetch('/api/shorts')).json();
 jobsEl.innerHTML=d.jobs.map(j=>`<div class=job>${esc(j.topic)}: <b>${esc(j.status)}</b> (${esc(j.step)}) ${esc(j.error)}</div>`).join('');
 const html=d.shorts.map(s=>`<div><video controls preload=none poster="/files/${esc(s.id)}/thumb.jpg" src="/files/${esc(s.id)}/short.mp4"></video>
-<b>${esc(s.title)}</b><br><small>${esc(s.episode||'')} ${esc(s.topic)}, ${esc(s.duration_seconds)}s, $${esc(s.estimated_cost_usd)}${s.cost_breakdown_usd?' ('+Object.entries(s.cost_breakdown_usd).map(([k,v])=>esc(k)+' $'+esc(Number(v).toFixed(2))).join(', ')+')':''}${s.clarity?', clear '+esc(s.clarity.score)+'/10':''}, ${esc(s.review||'pending')}</small></div>`).join('');
+<b>${esc(s.title)}</b><br><small>${esc(s.episode||'')} ${esc(s.topic)}, ${esc(s.duration_seconds)}s, $${esc(s.estimated_cost_usd)}${s.cost_breakdown_usd?' ('+Object.entries(s.cost_breakdown_usd).map(([k,v])=>esc(k)+' $'+esc(Number(v).toFixed(2))).join(', ')+')':''}${s.clarity?', clear '+esc(s.clarity.score)+'/10':''}${s.art_style?', style '+esc(s.art_style):''}, ${esc(s.review||'pending')}</small></div>`).join('');
 if(shortsEl.dataset.h!==html){shortsEl.innerHTML=html;shortsEl.dataset.h=html}}
 async function models(){const d=await (await fetch('/api/settings/models')).json();
 document.getElementById('modelrows').innerHTML=d.steps.map(s=>`<div class=job><b>${esc(s.label)}</b> <small>${esc(s.help)}</small>
@@ -565,6 +587,10 @@ if(k==='clarity_min'){body.clarity_min=Number(v);continue}const [step,f]=k.split
 const r=await fetch('/api/settings/models',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
 document.getElementById('modelmsg').textContent=r.ok?'Saved, used from the next Short':'Not saved: '+(await r.json()).detail;models()}
 let assetData=[];
+async function ab(d){d=d||await (await fetch('/api/abtest')).json();document.getElementById('abmode').value=d.mode;
+document.getElementById('abnext').textContent='Next Short: '+d.next+'. '+d.verdict;
+document.getElementById('abrows').innerHTML='<table><tr><th>Style</th><th>Made</th><th>With numbers</th><th>Median views</th><th>Engagement %</th><th>Watched %</th><th>Past 3 s %</th></tr>'+d.styles.map(g=>`<tr><td>${esc(g.style)}${d.leader===g.style?' (leader)':''}</td><td>${g.made}</td><td>${g.posts}</td><td>${esc(g.median_views??'-')}</td><td>${esc(g.engagement??'-')}</td><td>${esc(g.watched??'-')}</td><td>${esc(g.hold_3s??'-')}</td></tr>`).join('')+'</table>'}
+async function saveAb(){const r=await fetch('/api/abtest',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify({mode:document.getElementById('abmode').value})});ab(r.ok?await r.json():null)}
 async function assetList(fetchNew=true){if(fetchNew){const d=await (await fetch('/api/assets')).json();assetData=d.assets;window.assetJobs=d.jobs}
 const kind=document.getElementById('assetkind').value,jobs=window.assetJobs||{};
 document.getElementById('assets').innerHTML=assetData.filter(a=>!kind||a.kind===kind).map(a=>{const key=a.kind+'/'+a.name,j=jobs[key];
@@ -580,7 +606,7 @@ await fetch('/api/assets/'+key+'/rebuild',{method:'POST',headers:{'content-type'
 async function unmark(key){await fetch('/api/assets/'+key+'/rebuild',{method:'DELETE'});assetList()}
 async function resetAsset(key){if(!confirm('Remove the generated version of '+key+'?'))return;await fetch('/api/assets/'+key,{method:'DELETE'});assetList()}
 document.getElementById('assetbox').ontoggle=e=>{if(e.target.open)assetList()};
-plan();load();models();setInterval(()=>{load();plan();if(document.getElementById('assetbox').open&&Object.values(window.assetJobs||{}).some(j=>j.status==='working'))assetList()},5000)</script>"""
+plan();load();models();ab();setInterval(()=>{load();plan();if(document.getElementById('assetbox').open&&Object.values(window.assetJobs||{}).some(j=>j.status==='working'))assetList()},5000)</script>"""
 
 
 @app.get("/", response_class=HTMLResponse, dependencies=[Depends(auth)])

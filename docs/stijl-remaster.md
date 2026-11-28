@@ -64,8 +64,30 @@ standaard op Fable 5.2 in plaats van Sonnet 5.5. Fable kost per token ~4x zoveel
 ~$0,05 naar ~$0,20; een Short maakt er hooguit `ASSET_MAX_NEW` (3), en hergebruik
 kost niets. Terugzetten kan per stap in het dashboard ("Claude models per step").
 
-## Terug naar de oude stijl
+## A/B-test: remaster tegen classic
 
-Zet in Dokploy de env var `ART_STYLE=classic` en redeploy.
+Joran (28-11): "keep both styles and see which one performs better". Daarom krijgt
+elke nieuwe Short één van de twee stijlen (`b2a/abtest.py`):
+- De stijl staat in `meta.json` als `art_style` (en in `state.json`, zodat een
+  hervatte Short dezelfde houdt; een "redo" houdt de stijl van het origineel).
+- Blender krijgt de stijl per scène mee (env `ART_STYLE` voor dat proces), de
+  eindmontage kiest de bijbehorende CRT. Er draaien dus beide stijlen naast elkaar.
+- De feedback-loop (`learn.py`) groepeert views, kijk-% en 3-secondenhold ook per
+  `art_style`; dat gaat mee in de prompt-tekst en het playbook.
+- Dashboard (Book Shorts): blok **"A/B test: art style"** met per stijl het aantal
+  Shorts, mediaan views, engagement, kijk-% en hold, de huidige leider en welke
+  stijl de volgende Short krijgt. Stand kiezen:
+  - `auto` (standaard): 50/50 tot beide stijlen `AB_MIN_POSTS` (6) Shorts met
+    cijfers hebben; daarna krijgt de leider (hoogste mediaan views) de meeste
+    Shorts en blijft de ander ~1 op 4 krijgen, zodat de test eerlijk blijft.
+  - `ab`: altijd 50/50.
+  - `remaster` / `classic`: alleen die stijl (test uit).
+- Shorts van vóór de test (zonder `art_style`) tellen niet mee.
+
+API: `GET /api/abtest`, `PUT /api/abtest` met `{"mode": "auto"}`.
+
+## Terug naar één stijl
+
+Kies in het dashboard bij de A/B-test `remaster` of `classic`.
 
 Voor/na-beelden: `assets/remaster-stijl/` in de projectbestanden.

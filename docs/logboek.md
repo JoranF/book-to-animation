@@ -172,3 +172,8 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   → Geen gladde vormen meer: flat-shaded, blokken met smalle chamfer, ~1,5x zoveel
   zijden, facet-bollen. CRT lichter. `ASSET_MODEL` standaard Fable 5.2 (~4x Sonnet
   per token, ~$0,20 per nieuw asset). Rendertijd nu ~1,3-1,4x classic.
+- Joran: "keep both styles and see which one performs better" → A/B-test van de
+  stijl (`b2a/abtest.py`): elke Short krijgt remaster of classic (`art_style` in
+  meta.json), feedback-loop groepeert per stijl, dashboard-blok "A/B test: art
+  style" met stand `auto` (50/50, daarna winnaar vaker) / `ab` / één stijl.
+  Zie [stijl-remaster.md](stijl-remaster.md). A/B voor de stream clipper loopt apart.

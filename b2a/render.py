@@ -114,10 +114,14 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 # --- final edit ------------------------------------------------------------
 
-def scanlines(dest: Path) -> Path:
+def _remaster(style: str | None) -> bool:
+    return config.REMASTER if style is None else style != "classic"
+
+
+def scanlines(dest: Path, style: str | None = None) -> Path:
     """Transparent PNG with dark horizontal lines, laid over the picture."""
     if not dest.exists():
-        alpha = ("if(lt(mod(Y,6),2),55,if(lt(mod(Y,6),3),22,0))" if config.REMASTER
+        alpha = ("if(lt(mod(Y,6),2),55,if(lt(mod(Y,6),3),22,0))" if _remaster(style)
                  else "if(lt(mod(Y,6),2),95,if(lt(mod(Y,6),3),40,0))")
         ffmpeg("-f", "lavfi", "-i", f"color=black:s={W}x{H},format=rgba,"
                f"geq=r=0:g=0:b=0:a='{alpha}'",
@@ -125,14 +129,14 @@ def scanlines(dest: Path) -> Path:
     return dest
 
 
-def crt_filter() -> str:
+def crt_filter(style: str | None = None) -> str:
     """Old game on an old TV: chunky pixels, colour bleed, scanlines, glow.
 
     The picture stays flat: no barrel/lens warping, so edges and text stay straight.
     The remaster style gets a lighter dose (finer pixels, softer scanlines and
     colour bleed), so the extra detail stays visible.
     """
-    if config.REMASTER:   # a softer dose: finer pixels, lighter scanlines and colour bleed
+    if _remaster(style):   # a softer dose: finer pixels, lighter scanlines and colour bleed
         return (
             f"[0:v]scale={W // 2}:{H // 2}:flags=bicubic,scale={W}:{H}:flags=neighbor,"
             "eq=saturation=1.15:contrast=1.04:brightness=0.01,"
@@ -155,7 +159,8 @@ def _esc(path: Path) -> str:
 
 def render(scenes: list[dict[str, Path | None]], times: list[tuple[float, float]],
            voice: Path, words: list[dict[str, Any]], music: Path | None,
-           work: Path, dest: Path, crt: bool = True, sfx: Path | None = None) -> Path:
+           work: Path, dest: Path, crt: bool = True, sfx: Path | None = None,
+           style: str | None = None) -> Path:
     work.mkdir(parents=True, exist_ok=True)
     total = times[-1][1]
 
@@ -174,9 +179,9 @@ def render(scenes: list[dict[str, Path | None]], times: list[tuple[float, float]
 
     captions = write_captions(words, work / "captions.ass")
     subs = f"ass='{_esc(captions)}':fontsdir='{_esc(config.FONT_FILE.parent)}'"
-    video = (crt_filter() + f";[crt]{subs}[v]") if crt else f"[0:v]{subs}[v]"
+    video = (crt_filter(style) + f";[crt]{subs}[v]") if crt else f"[0:v]{subs}[v]"
 
-    inputs = ["-i", str(silent), "-loop", "1", "-i", str(scanlines(work / "scanlines.png")),
+    inputs = ["-i", str(silent), "-loop", "1", "-i", str(scanlines(work / f"scanlines-{'remaster' if _remaster(style) else 'classic'}.png", style)),
               "-i", str(voice)]
     fade = f"afade=t=out:st={max(total - 1.2, 0):.2f}:d=1.2"
     # voice (input 2), then optional music and sound effects, mixed under the voice

@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import config, llm, plan as plan_mod, render, script as script_mod, sfx, trends, visuals, voice as voice_mod
+from . import abtest, config, llm, plan as plan_mod, render, script as script_mod, sfx, trends, visuals, voice as voice_mod
 
 
 def shorts_dir() -> Path:
@@ -123,8 +123,13 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
     times = voice_mod.scene_times(script, words, total)
 
     progress("visuals")
+    if not state.get("art_style"):             # A/B test of the art style (abtest.py)
+        original = _load(shorts_dir() / Path(redo_of).name / "meta.json") if redo_of else None
+        state["art_style"] = (original or {}).get("art_style") or abtest.choose(earlier)
+        _save(job / "state.json", state)
+    art_style = state["art_style"]
     before_steps = llm.snapshot()
-    scenes = visuals.make_visuals(script, times, job, words)
+    scenes = visuals.make_visuals(script, times, job, words, art_style=art_style)
     rebuilt = llm.since(before_steps)          # assets marked for rebuild were made again
     if rebuilt:
         merged = json.loads(json.dumps(state.get("llm") or {}))
@@ -140,7 +145,7 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
 
     progress("render")
     video = render.render(scenes, times, voice, words, music, job / "work", job / "short.mp4",
-                          sfx=effects)
+                          sfx=effects, style=art_style)
     render.thumbnail(video, job / "thumb.jpg")
 
     meta = {
@@ -173,6 +178,7 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         "speakers": sorted({voice_mod.speaker_of(s, script) for s in script["scenes"]}),
         "style": script.get("style"),
         "visuals": "blender",
+        "art_style": art_style,     # A/B test: remaster vs classic (abtest.py)
         # creative choices, so the analytics loop can compare them later
         "music": music_info,
         "sfx": sorted(set(sfx_used)),

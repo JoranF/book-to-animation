@@ -22,7 +22,7 @@ het bijbehorende bestand aan en zet je een regel in het [logboek](logboek.md).
 | Postiz, YouTube en TikTok koppelen | [postiz-en-publiceren.md](postiz-en-publiceren.md) |
 | Weten welke personages, props en achtergronden er zijn, en ze laten (her)maken | [asset-library.md](asset-library.md) |
 | Welke cast en stijl elk boek heeft, en hoe scripts duidelijk blijven | [cast-en-duidelijkheid.md](cast-en-duidelijkheid.md) |
-| De beeldstijl (remaster vs. classic), wat er veranderd is en de rendertijd | [stijl-remaster.md](stijl-remaster.md) |
+| De beeldstijl (remaster vs. classic), wat er veranderd is, de rendertijd en de A/B-test tussen de twee | [stijl-remaster.md](stijl-remaster.md) |
 | Feedback geven op Shorts, leren van analytics, automatisch posten per account | [feedback-loop-en-autopost.md](feedback-loop-en-autopost.md) |
 | Iets is stuk (521, 502, lege tab, build faalt) | [problemen-oplossen.md](problemen-oplossen.md) |
 | Zien wat er wanneer gedaan is | [logboek.md](logboek.md) |
@@ -42,7 +42,7 @@ https://github.com/JoranF/stream-clipper/tree/main/docs
   hoekig, geschilderde kleuren, zacht licht), met een lichter CRT-filter. Nieuwe
   assets ontwerpt Fable 5.2. Daarvoor late-jaren-90 low-poly;
   die kan terug met `ART_STYLE=classic`. Alleen eigen personages, geen bestaande
-  game-IP. Zie [stijl-remaster.md](stijl-remaster.md).
+  game-IP. Beide stijlen draaien in een A/B-test. Zie [stijl-remaster.md](stijl-remaster.md).
 - **Taal van de video's:** Engels.
 - **Eén Short = één smal idee** uit één hoofdstuk (episodeplan van 45 afleveringen).
 - **Hoe:** Claude schrijft het script, ElevenLabs spreekt de stemmen in,

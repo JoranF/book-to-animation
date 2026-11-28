@@ -24,8 +24,10 @@ def render_stage(stage: dict[str, Any], seconds: float, dest: Path) -> Path:
     frames = dest.with_suffix(".frames")
     job = dest.with_suffix(".job.json")
     job.write_text(json.dumps({"stage": stage, "seconds": seconds, "out": str(frames)}))
+    # the art style of this Short (A/B test, see abtest.py); world.py reads it at import
+    env = {**os.environ, "ART_STYLE": stage.get("art_style") or config.ART_STYLE}
     proc = subprocess.run([sys.executable, "-m", "b2a.blender_render", str(job)],
-                          capture_output=True, text=True, cwd=config.ROOT)
+                          capture_output=True, text=True, cwd=config.ROOT, env=env)
     if proc.returncode != 0:
         raise RuntimeError(f"Blender failed on {dest.name}: {proc.stderr[-1200:]}")
     tmp = dest.with_suffix(".tmp.mp4")
@@ -60,7 +62,8 @@ def speech_beats(words: list[dict[str, Any]], start: float, end: float) -> list[
 
 
 def make_visuals(script: dict[str, Any], times: list[tuple[float, float]],
-                 out_dir: Path, words: list[dict[str, Any]] | None = None) -> list[dict[str, Path | None]]:
+                 out_dir: Path, words: list[dict[str, Any]] | None = None,
+                 art_style: str | None = None) -> list[dict[str, Path | None]]:
     scenes = script["scenes"]
     # generated characters, props and sets from the asset library (rebuilt
     # first when marked for rebuild); their recipes travel inside the stage
@@ -73,6 +76,8 @@ def make_visuals(script: dict[str, Any], times: list[tuple[float, float]],
         if own:
             stage["assets"] = own
         stage["seed"] = i      # same action in another shot gets other key poses
+        if art_style:
+            stage["art_style"] = art_style
         if words:
             stage["beats"] = speech_beats(words, *times[i])
         clip = render_stage(stage, times[i][1] - times[i][0], out_dir / f"scene_{i:02d}.mp4")
