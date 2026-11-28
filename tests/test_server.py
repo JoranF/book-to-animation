@@ -113,3 +113,20 @@ def test_models_per_step_can_be_chosen_in_the_dashboard(monkeypatch, tmp_path):
     back = client.put("/api/settings/models", auth=ME, json={"reset": True}).json()
     assert config.STAGE_MODEL == settings.DEFAULTS["STAGE_MODEL"] and back["clarity_min"] == settings.DEFAULTS["CLARITY_MIN"]
     assert "Claude models per step" in client.get("/", auth=ME).text
+
+
+def test_queued_and_running_jobs_survive_a_restart(monkeypatch, tmp_path):
+    monkeypatch.setenv("APP_PASSWORD", "secret")
+    monkeypatch.setattr(server.config, "DATA_DIR", tmp_path)
+    queued = []
+    monkeypatch.setattr(server.todo, "put", queued.append)       # no real render
+    monkeypatch.setattr(server, "jobs", {})
+    client = TestClient(server.app)
+    job = client.post("/api/shorts", auth=ME, json={"book": "meditations", "episode": "next"}).json()
+    server.jobs[job["id"]]["status"] = "running"                 # the deploy hits mid-render
+    server.save_jobs()
+    monkeypatch.setattr(server, "jobs", {})                      # the app restarts
+    queued.clear()
+    assert server.resume_jobs() == 1
+    assert queued == [job["id"]] and server.jobs[job["id"]]["status"] == "queued"
+    assert server.jobs[job["id"]]["episode"] == job["episode"]
