@@ -49,7 +49,7 @@ ELEVENLABS_VOICES = {
 # the endpoint refuses it, the fallback model reads the plain line instead.
 ELEVENLABS_MODEL = os.environ.get("ELEVENLABS_MODEL", "eleven_v4")
 ELEVENLABS_FALLBACK_MODEL = os.environ.get("ELEVENLABS_FALLBACK_MODEL", "eleven_multilingual_v2")
-ELEVENLABS_STABILITY = float(os.environ.get("ELEVENLABS_STABILITY", "0.4"))  # lower = more acting
+ELEVENLABS_STABILITY = float(os.environ.get("ELEVENLABS_STABILITY", "0.5"))  # 0.5 = natural; lower acts more but swings in volume
 # Speakers of the free voice model for the same three roles.
 PIPER_SPEAKERS = {"narrator": None, "philosopher": 5, "youth": 19}
 PIPER_MODEL = os.environ.get("PIPER_MODEL", str(ROOT / "voices" / "en-us-libritts-high.onnx"))

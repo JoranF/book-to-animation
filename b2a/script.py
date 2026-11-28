@@ -72,12 +72,14 @@ Each scene needs:
 - "speaker": "narrator", "philosopher" or "youth", each with their own voice.
 - "narration": the line, acted by a voice model that follows delivery tags \
 in square brackets. Start a line with one tag for the emotion when it helps \
-([sighs], [laughs], [whispers], [shouts], [curious], [mischievously], \
-[annoyed], [deadpan]) and put [pause] or [long pause] exactly where a beat of \
+([sighs], [laughs], [curious], [mischievously], [annoyed], [deadpan], \
+[softly], [excited]) and put [pause] or [long pause] exactly where a beat of \
 silence makes the line land: before a punchline, after a hard question, \
 before the last line. Use "..." for a trailing-off thought and a dash for a \
 cut-off. At most 2 tags per line, none on most narrator lines. Tags are not \
-shown in the captions and do not count as words.
+shown in the captions and do not count as words. Everybody talks at a normal \
+conversational volume: never shout, scream or whisper, no WORDS IN CAPITALS \
+and no "!!" (the emotion comes from the words and the tag, not the volume).
 - "image": one sentence saying what we see, so a 3D artist can build it \
 from this kit: {kit}. When the situation really needs a concrete thing, place or extra person that is not in the kit (a phone, a classroom, a waiter), just name it plainly: it is built once and kept for later episodes. Whoever speaks must be in the picture (the narrator \
 speaks over any picture). Show the everyday situation and make the idea \

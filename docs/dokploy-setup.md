@@ -76,7 +76,7 @@ YouTube en TikTok koppelen: zie [postiz-en-publiceren.md](postiz-en-publiceren.m
    | `ASSET_PREVIEWS` | nee | `0` = geen preview-PNG renderen bij nieuwe assets. Standaard aan |
    | `ANALYSIS_MODEL` / `ANALYSIS_EFFORT` | nee | Trend-brief en playbook. Standaard `claude-sonnet-5-5`, `medium` |
    | `ELEVENLABS_VOICE_NARRATOR` / `_PHILOSOPHER` / `_YOUTH` | nee | Voice-id's per personage |
-   | `ELEVENLABS_MODEL`, `ELEVENLABS_FALLBACK_MODEL`, `ELEVENLABS_STABILITY` | nee | Standaard `eleven_v4`, `eleven_multilingual_v2`, 0.4 |
+   | `ELEVENLABS_MODEL`, `ELEVENLABS_FALLBACK_MODEL`, `ELEVENLABS_STABILITY` | nee | Standaard `eleven_v4`, `eleven_multilingual_v2`, 0.5 (natuurlijk; lager = meer acteren maar wildere volumesprongen) |
    | `TTS_BACKEND` | nee | `auto`, `elevenlabs` of `piper` |
    | `SFX_VOLUME`, `SFX_VARY`, `MUSIC_VOLUME` | nee | Mixniveaus (0.25 / 1 / 0.16) |
    | `MUSIC_BACKEND`, `MUSIC_PER_MOOD`, `ACESTEP_TIMEOUT` | nee | `auto`, 4, 900 |

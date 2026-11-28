@@ -268,3 +268,42 @@ def test_trends_api(tmp_path, monkeypatch):
     started = client.post("/api/trends", auth=("me", "secret")).json()
     assert started["status"] in ("running", "done")
     assert client.get("/api/trends", auth=("me", "secret")).json()["brief"] is None
+
+
+def test_voice_text_never_asks_for_shouting():
+    from b2a.voice import calm_voice_text
+    text = calm_voice_text("[shouts] Then she's CLUELESS!! [pause] The CEO knows. [yelling] Go!")
+    assert "[shouts]" not in text and "[yelling]" not in text and "!!" not in text
+    assert "Clueless" in text and "CEO" in text and "[pause]" in text
+
+
+def test_every_voice_line_gets_the_same_loudness(tmp_path):
+    import subprocess
+    from b2a.voice import join_parts
+    quiet, loud = tmp_path / "q.wav", tmp_path / "l.wav"
+    for path, gain in ((quiet, 0.03), (loud, 0.9)):
+        subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=f=220:d=2",
+                        "-af", f"volume={gain}", str(path)], check=True)
+    out = join_parts([quiet, loud], [0.1, 0.1], tmp_path / "v.wav")
+
+    def mean(start, end):
+        log = subprocess.run(["ffmpeg", "-hide_banner", "-ss", str(start), "-to", str(end), "-i", str(out),
+                              "-af", "volumedetect", "-f", "null", "-"], capture_output=True, text=True).stderr
+        return float(log.split("mean_volume:")[1].split("dB")[0])
+    assert abs(mean(0.2, 1.8) - mean(2.3, 3.9)) < 2
+
+
+def test_no_loose_blocks_on_stage():
+    from b2a import stage
+    lib = {"set": set(), "prop": {"smartphone"}, "character": set()}
+    st = stage.validate({"set": "bedroom_night", "actors": [], "props": [
+        {"type": "desk", "pos": [-1.5, 1.2]},
+        {"type": "smartphone", "pos": [-0.3, 0.3], "z": 1.05},       # "in his hand": floats
+        {"type": "smartphone", "pos": [-1.4, 1.1], "z": 1.2},        # above the desk
+        {"type": "cube", "pos": [0, 0.5, 1.2]},                      # a "word" in the air
+        {"type": "window", "pos": [2, 4.38, 1.6]}]}, lib)
+    types = [p["type"] for p in st["props"]]
+    assert "cube" not in types
+    phones = [p for p in st["props"] if p["type"] == "smartphone"]
+    assert phones[0]["z"] == 0.0 and phones[1]["z"] == 0.66
+    assert st["props"][-1]["pos"][2] == 1.6                          # windows stay on the wall

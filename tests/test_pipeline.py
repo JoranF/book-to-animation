@@ -148,7 +148,7 @@ def test_blender_draws_every_example_scene(tmp_path: Path):
     assert set(world.ACTIONS) == set(stage.ACTIONS)
     assert set(world.LOOKS) == set(stage.WHO) and set(world.HEADS) == set(stage.HEADS)
     for i, scene in enumerate(SCRIPT["scenes"]):
-        world.render_scene(scene["stage"], 4.0, str(tmp_path / str(i)), only_frame=20)
+        world.render_scene(stage.validate(json.loads(json.dumps(scene["stage"]))), 4.0, str(tmp_path / str(i)), only_frame=20)
         assert (tmp_path / str(i) / "f_0020.png").stat().st_size > 2000
 
 
@@ -235,7 +235,7 @@ def test_elevenlabs_voice_per_speaker(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
     monkeypatch.setattr(voice.requests, "post", fake_post)
     models, reject_v4 = [], False
-    script = {"scenes": [{"narration": "Stop right there.", "voice_text": "[shouts] Stop [pause] right there."},
+    script = {"scenes": [{"narration": "Stop right there.", "voice_text": "[annoyed] Stop [pause] right there."},
                          {"narration": "Whose task is this?", "voice_text": "[curious] Whose task is this?",
                           "speaker": "philosopher"}]}
     audio, words, backend = voice.make_voice(script, tmp_path, render.duration)
