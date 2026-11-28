@@ -14,6 +14,7 @@ book's characters. The script carries "voices" ({speaker: {"elevenlabs": id,
 from __future__ import annotations
 
 import base64
+from datetime import datetime, timezone
 import os
 import re
 import subprocess
@@ -299,6 +300,29 @@ def voice_elevenlabs(script: dict[str, Any], out_dir: Path, audio_duration: Call
 
 
 used_model: dict[str, str] = {}
+
+
+def plan_usage(recent_credits: list[Any] | None = None) -> dict[str, Any]:
+    """The ElevenLabs plan: credits used and left this month (GET /v1/user/subscription).
+    recent_credits (voice_credits of earlier Shorts) give an estimate of Shorts left."""
+    key = os.environ.get("ELEVENLABS_API_KEY")
+    if not key:
+        return {"ok": False, "error": "ELEVENLABS_API_KEY is not set"}
+    try:
+        resp = requests.get("https://api.elevenlabs.io/v1/user/subscription",
+                            headers={"xi-api-key": key}, timeout=20)
+        resp.raise_for_status()
+        sub = resp.json()
+    except (requests.RequestException, ValueError) as exc:
+        return {"ok": False, "error": f"ElevenLabs usage not available ({exc})"[:300]}
+    used, limit = int(sub.get("character_count") or 0), int(sub.get("character_limit") or 0)
+    left = max(limit - used, 0)
+    credits = [int(c) for c in (recent_credits or []) if isinstance(c, (int, float)) and c > 0][:20]
+    per_short = round(sum(credits) / len(credits)) if credits else None
+    reset = sub.get("next_character_count_reset_unix")
+    resets = (datetime.fromtimestamp(reset, timezone.utc).isoformat() if isinstance(reset, (int, float)) else None)
+    return {"ok": True, "tier": sub.get("tier"), "used": used, "limit": limit, "left": left,
+            "per_short": per_short, "shorts_left": left // per_short if per_short else None, "resets": resets}
 
 
 def make_voice(script: dict[str, Any], out_dir: Path,

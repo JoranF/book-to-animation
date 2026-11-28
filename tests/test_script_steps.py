@@ -131,7 +131,9 @@ def test_cost_is_split_per_step_with_each_models_price():
     parts = pipeline.cost_breakdown(EXAMPLE, used, "elevenlabs")
     assert parts["script"] == pytest.approx((3000 * 4 + 6000 * 20) / 1e6, abs=1e-4)
     assert parts["staging"] == pytest.approx((5000 * 2 + 6000 * 10) / 1e6, abs=1e-4)
-    assert 0.05 < parts["voice"] < 0.2
+    # Creator plan: about $0.068 per 1000 credits, 1 credit per character on v4
+    assert 0.01 < parts["voice"] < 0.1
+    assert pipeline.voice_credits(EXAMPLE, "eleven_flash_v2_5") < pipeline.voice_credits(EXAMPLE, "eleven_v4")
     assert pipeline.estimate_cost(EXAMPLE, None, "elevenlabs", used) == pytest.approx(sum(parts.values()), abs=0.01)
     # a Short from before the split still gets a price from its token totals
     old = pipeline.cost_breakdown(EXAMPLE, None, "piper", {"input_tokens": 4000, "output_tokens": 10000})

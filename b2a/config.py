@@ -62,6 +62,14 @@ ELEVENLABS_VOICES = {
 # the endpoint refuses it, the fallback model reads the plain line instead.
 ELEVENLABS_MODEL = os.environ.get("ELEVENLABS_MODEL", "eleven_v4")
 ELEVENLABS_FALLBACK_MODEL = os.environ.get("ELEVENLABS_FALLBACK_MODEL", "eleven_multilingual_v2")
+# Voice models the dashboard can choose from: id -> (name, credits per character).
+# v4 is the newest and most expressive; Flash/Turbo cost half but read tags as words.
+ELEVENLABS_MODELS = {
+    "eleven_v4": ("Eleven v4 (newest, acts out [tags])", 1.0),
+    "eleven_v3": ("Eleven v3 (acts out [tags])", 1.0),
+    "eleven_multilingual_v2": ("Multilingual v2 (older, no tags)", 1.0),
+    "eleven_flash_v2_5": ("Flash v2.5 (fast, half price, no tags)", 0.5),
+}
 ELEVENLABS_STABILITY = float(os.environ.get("ELEVENLABS_STABILITY", "0.5"))  # 0.5 = natural; lower acts more but swings in volume
 # Speakers of the free voice model for the same three roles.
 PIPER_SPEAKERS = {"narrator": None, "philosopher": 5, "youth": 19}
@@ -112,7 +120,9 @@ MODEL_PRICES = {
     "claude-fable-5-2": (8.0, 40.0),
 }
 PRICES = {
-    "tts_per_1k_chars": float(os.environ.get("PRICE_TTS_PER_1K_CHARS", "0.20")),
+    # USD per 1000 ElevenLabs credits. Creator plan: $8.25/month (annual, first year)
+    # for 121k credits = $0.068. Monthly Creator $22 = $0.18; pay as you go API $0.08.
+    "tts_per_1k_chars": float(os.environ.get("PRICE_TTS_PER_1K_CHARS", "0.068")),
     "llm_in_per_mtok": float(os.environ.get("PRICE_LLM_IN_PER_MTOK", "5")),
     "llm_out_per_mtok": float(os.environ.get("PRICE_LLM_OUT_PER_MTOK", "25")),
 }

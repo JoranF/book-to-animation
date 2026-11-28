@@ -80,13 +80,13 @@ YouTube en TikTok koppelen: zie [postiz-en-publiceren.md](postiz-en-publiceren.m
    | `ASSET_PREVIEWS` | nee | `0` = geen preview-PNG renderen bij nieuwe assets. Standaard aan |
    | `ANALYSIS_MODEL` / `ANALYSIS_EFFORT` | nee | Trend-brief en playbook. Standaard `claude-sonnet-5-5`, `medium` |
    | `ELEVENLABS_VOICE_<NAAM>` | nee | Voice-id van een personage, wint van `book.json` in elk boek (bijv. `_NARRATOR`, `_PHILOSOPHER`, `_YOUTH`, `_EMPEROR`) |
-   | `ELEVENLABS_MODEL`, `ELEVENLABS_FALLBACK_MODEL`, `ELEVENLABS_STABILITY` | nee | Standaard `eleven_v4`, `eleven_multilingual_v2`, 0.5 (natuurlijk; lager = meer acteren maar wildere volumesprongen) |
+   | `ELEVENLABS_MODEL`, `ELEVENLABS_FALLBACK_MODEL`, `ELEVENLABS_STABILITY` | nee | Standaard `eleven_v4`, `eleven_multilingual_v2`, 0.5. Het model kies je ook in het dashboard (dat wint van de env) (natuurlijk; lager = meer acteren maar wildere volumesprongen) |
    | `TTS_BACKEND` | nee | `auto`, `elevenlabs` of `piper` |
    | `SFX_VOLUME`, `SFX_VARY`, `MUSIC_VOLUME` | nee | Mixniveaus (0.25 / 1 / 0.16) |
    | `MUSIC_BACKEND`, `MUSIC_PER_MOOD`, `ACESTEP_TIMEOUT` | nee | `auto`, 4, 900 |
    | `TRENDS_MAX_AGE_DAYS` | nee | 14 |
    | `RENDER_WORKERS` | nee | Scènes tegelijk renderen (2) |
-   | `PRICE_*` | nee | Alleen voor de kostenschatting in `meta.json`. Claude-prijzen staan per model in `config.MODEL_PRICES`; zet `PRICE_TTS_PER_1K_CHARS` op wat je ElevenLabs-abonnement echt kost |
+   | `PRICE_*` | nee | Alleen voor de kostenschatting in `meta.json`. Claude-prijzen staan per model in `config.MODEL_PRICES`; `PRICE_TTS_PER_1K_CHARS` = dollar per 1000 ElevenLabs-credits (standaard 0.068 = Creator jaarlijks; maandelijks Creator ±0.18, API pay-as-you-go 0.08) |
 
 6. Deploy (~15 min). Check https://book.joranit.com: inlogscherm met basic auth.
 

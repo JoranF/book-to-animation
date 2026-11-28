@@ -17,6 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
+from . import voice as voice_mod
 from . import abtest, assets, config, learn, music, pipeline, plan as plan_mod, script as script_mod, settings, trends
 
 @contextlib.asynccontextmanager
@@ -330,11 +331,17 @@ def get_model_settings() -> dict[str, Any]:
 @app.put("/api/settings/models", dependencies=[Depends(auth)])
 def put_model_settings(body: dict[str, Any]) -> dict[str, Any]:
     """{"script": {"model": ..., "effort": ...}, "staging": {...}, "clarity": {...}, "analysis": {...},
-    "clarity_min": 0-10} (steps left out keep their value), or {"reset": true}."""
+    "voice": {"model": "eleven_v4"}, "clarity_min": 0-10} (steps left out keep their value), or {"reset": true}."""
     try:
         return settings.save(body)
     except ValueError as exc:
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+
+
+@app.get("/api/voice/usage", dependencies=[Depends(auth)])
+def voice_usage() -> dict[str, Any]:
+    """ElevenLabs credits used and left this month, and about how many Shorts still fit."""
+    return voice_mod.plan_usage([m.get("voice_credits") for m in pipeline.list_shorts()])
 
 
 # --- the asset library: characters, props and sets kept between Shorts (see assets.py) ---
@@ -543,7 +550,9 @@ video{width:100%;border-radius:8px;background:#000}small{color:#aaa}.job{padding
 <select name=episode id=episode onchange="pick()"></select><div id=angle class=job hidden></div>
 <div id=own hidden><input name=topic placeholder="Your own topic">
 <textarea name=idea placeholder="Optional idea or angle"></textarea></div><button>Make Short</button></form>
-<details id=models><summary>Claude models per step</summary><form onsubmit="saveModels(event)"><div id=modelrows></div>
+<details id=models><summary>Models per step (Claude and voice)</summary><form onsubmit="saveModels(event)"><div id=modelrows></div>
+<div class=job><b>Voice (ElevenLabs)</b> <small>Speaks every line. v4 is the newest and acts out the [tags]; if ElevenLabs refuses the chosen model, the Short falls back to <span id=voicefb></span>.</small>
+<select name=voice id=voicemodel></select> <small id=voiceuse></small></div>
 <label>Clarity minimum (0 = check off) <input name=clarity_min type=number min=0 max=10></label>
 <button>Save models</button> <small id=modelmsg></small></form></details>
 <details id=abbox><summary>A/B test: art style (remaster vs classic)</summary>
@@ -581,9 +590,13 @@ async function models(){const d=await (await fetch('/api/settings/models')).json
 document.getElementById('modelrows').innerHTML=d.steps.map(s=>`<div class=job><b>${esc(s.label)}</b> <small>${esc(s.help)}</small>
 <select name="${esc(s.key)}.model">${d.models.map(m=>`<option value="${esc(m.id)}"${m.id===s.model?' selected':''}>${esc(m.name)} ($${m.price_in}/$${m.price_out} per M tokens)${m.id===s.default_model?' (default)':''}</option>`).join('')}</select>
 <select name="${esc(s.key)}.effort">${d.efforts.map(e=>`<option${e===s.effort?' selected':''}>${e}</option>`).join('')}</select></div>`).join('');
-document.querySelector('[name=clarity_min]').value=d.clarity_min}
+document.querySelector('[name=clarity_min]').value=d.clarity_min;
+document.getElementById('voicefb').textContent=d.voice.fallback_model;
+fetch('/api/voice/usage').then(r=>r.json()).then(u=>{document.getElementById('voiceuse').textContent=u.ok?
+`${u.tier} plan: ${u.used.toLocaleString()} of ${u.limit.toLocaleString()} credits used this month, ${u.left.toLocaleString()} left`+(u.shorts_left!=null?` (about ${u.shorts_left} Shorts at ~${u.per_short} credits each)`:'')+(u.resets?`, resets ${u.resets.slice(0,10)}`:''):(u.error||'')}).catch(()=>{});
+document.getElementById('voicemodel').innerHTML=d.voice.models.map(m=>`<option value="${esc(m.id)}"${m.id===d.voice.model?' selected':''}>${esc(m.name)} (~$${m.usd_per_1k_chars} per 1K characters)${m.id===d.voice.default_model?' (default)':''}</option>`).join('')}
 async function saveModels(e){e.preventDefault();const body={};for(const [k,v] of new FormData(e.target)){
-if(k==='clarity_min'){body.clarity_min=Number(v);continue}const [step,f]=k.split('.');(body[step]=body[step]||{})[f]=v}
+if(k==='clarity_min'){body.clarity_min=Number(v);continue}if(k==='voice'){body.voice={model:v};continue}const [step,f]=k.split('.');(body[step]=body[step]||{})[f]=v}
 const r=await fetch('/api/settings/models',{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
 document.getElementById('modelmsg').textContent=r.ok?'Saved, used from the next Short':'Not saved: '+(await r.json()).detail;models()}
 let assetData=[];

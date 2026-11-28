@@ -11,8 +11,10 @@ Stand: 27-11-2026. Werk dit bij als iets klaar is of erbij komt.
 
 ## Nog niet getest tegen de echte diensten
 
-- De Claude-scriptaanroep met het stage-formaat en de ElevenLabs v4-aanroep
-  (alleen met mocks getest). Kijk mee bij de eerste echte run.
+- De Claude-scriptaanroep met het stage-formaat (alleen met mocks getest). De
+  ElevenLabs v4-aanroep werkt wel in productie (meta.json: `elevenlabs:eleven_v4`).
+- Het blok met ElevenLabs-credits in het dashboard (`/api/voice/usage`) is alleen met
+  een mock getest; werkt de key niet voor `/v1/user/subscription`, dan staat er een melding.
 - Posten via Postiz naar YouTube/TikTok.
 - `SFX_VOLUME` 0.25 is een gok; nog niet beluisterd in een echte Short.
 - Het gesplitste script (dialoog op Opus, check en 3D-regie op Sonnet 5.5) is alleen
@@ -23,7 +25,9 @@ Stand: 27-11-2026. Werk dit bij als iets klaar is of erbij komt.
   mocks en echte Blender-renders van voorbeeldrecepten, maar nog niet met een echte
   Claude-aanroep. Bij de eerste Short die iets nieuws vraagt: preview bekijken in
   *Asset library* op book.joranit.com en zo nodig "Rebuild" met een notitie.
-- De stemprijs in `meta.json` is een aanname (`PRICE_TTS_PER_1K_CHARS`).
+- De stemprijs in `meta.json` gaat uit van Creator jaarlijks ($0,068 per 1000 credits,
+  `PRICE_TTS_PER_1K_CHARS`). Tijdens de 3 gratis maanden is het echte bedrag $0;
+  `voice_credits` in meta.json is het eerlijke getal.
 - Cast per boek en strengere duidelijkheidscheck (PR "Script per boek") zijn met mocks
   en echte Blender-renders van de 11 nieuwe personages getest, nog niet met echte
   Claude- en ElevenLabs-aanroepen. Bij de eerste Short van een nieuw boek: luister of

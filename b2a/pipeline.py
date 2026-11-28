@@ -34,14 +34,20 @@ def new_id(topic: str) -> str:
     return f"{datetime.now(timezone.utc):%Y%m%d-%H%M%S}-{_slug(topic)}-{uuid.uuid4().hex[:4]}"
 
 
-def voice_chars(script: dict[str, Any]) -> int:
+def voice_chars(script: dict[str, Any], model: str | None = None) -> int:
     """Characters sent to the voice model (the acting model also reads the [tags])."""
-    acting = voice_mod.acts(config.ELEVENLABS_MODEL)
+    acting = voice_mod.acts(model or config.ELEVENLABS_MODEL)
     return sum(len(((s.get("voice_text") if acting else None) or s["narration"]).strip()) for s in script["scenes"])
 
 
+def voice_credits(script: dict[str, Any], model: str | None = None) -> int:
+    """ElevenLabs credits a Short uses: characters times the model's credits per character."""
+    model = model or config.ELEVENLABS_MODEL
+    return round(voice_chars(script, model) * config.ELEVENLABS_MODELS.get(model, ("", 1.0))[1])
+
+
 def cost_breakdown(script: dict[str, Any], llm_used: dict[str, Any] | None, voice_backend: str,
-                   tokens: dict[str, int] | None = None) -> dict[str, float]:
+                   tokens: dict[str, int] | None = None, voice_model: str | None = None) -> dict[str, float]:
     """USD per step. Pictures, music and sound are made on our own server, so only
     Claude (per step and model) and ElevenLabs cost money."""
     p = config.PRICES
@@ -50,13 +56,13 @@ def cost_breakdown(script: dict[str, Any], llm_used: dict[str, Any] | None, voic
         p_in, p_out = config.model_price(config.SCRIPT_MODEL)
         out["script"] = round((tokens.get("input_tokens", 0) * p_in + tokens.get("output_tokens", 0) * p_out) / 1e6, 4)
     if voice_backend == "elevenlabs":
-        out["voice"] = round(voice_chars(script) / 1000 * p["tts_per_1k_chars"], 4)
+        out["voice"] = round(voice_credits(script, voice_model) / 1000 * p["tts_per_1k_chars"], 4)
     return out
 
 
 def estimate_cost(script: dict[str, Any], tokens: dict[str, int] | None, voice_backend: str,
-                  llm_used: dict[str, Any] | None = None) -> float:
-    return round(sum(cost_breakdown(script, llm_used, voice_backend, tokens).values()), 2)
+                  llm_used: dict[str, Any] | None = None, voice_model: str | None = None) -> float:
+    return round(sum(cost_breakdown(script, llm_used, voice_backend, tokens, voice_model).values()), 2)
 
 
 def made_episodes(book_slug: str) -> set[str]:
@@ -175,6 +181,8 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         "assets_used": script.get("assets_used") or {},
         "voice": (f"elevenlabs:{state.get('voice_model') or config.ELEVENLABS_MODEL}" if state["voice"] == "elevenlabs"
                   else f"piper:{Path(config.PIPER_MODEL).stem}#{config.PIPER_SPEAKER}"),
+        "voice_credits": (voice_credits(script, state.get("voice_model"))
+                          if state["voice"] == "elevenlabs" else 0),
         "speakers": sorted({voice_mod.speaker_of(s, script) for s in script["scenes"]}),
         "style": script.get("style"),
         "visuals": "blender",
@@ -192,8 +200,10 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         "llm_usage": state.get("llm"),
         "clarity": script.get("clarity"),
         "idea_sentence": script.get("idea"),
-        "cost_breakdown_usd": cost_breakdown(script, state.get("llm"), state["voice"] or "piper", state.get("tokens")),
-        "estimated_cost_usd": estimate_cost(script, state.get("tokens"), state["voice"] or "piper", state.get("llm")),
+        "cost_breakdown_usd": cost_breakdown(script, state.get("llm"), state["voice"] or "piper", state.get("tokens"),
+                                             state.get("voice_model")),
+        "estimated_cost_usd": estimate_cost(script, state.get("tokens"), state["voice"] or "piper", state.get("llm"),
+                                            state.get("voice_model")),
         "render_seconds": round(time.time() - started),
         "files": {"video": "short.mp4", "thumbnail": "thumb.jpg", "script": "script.json"},
         # Filled in later by the upload + analytics steps (feedback loop).

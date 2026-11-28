@@ -21,8 +21,10 @@ ElevenLabs. `meta.json` bewaart per Short de kosten per stap
 per stap en model (`llm_usage`) en de duidelijkheidsscore (`clarity`). Tot
 28-11-2026 kostte een door Claude geschreven Short ~$0,35-0,48 (zie logboek);
 met de gesplitste stappen is de verwachting ~$0,20-0,25. Welk model welke stap
-doet kies je in het dashboard ("Claude models per step"); zie `b2a/settings.py`. De stemprijs is een
-aanname (`PRICE_TTS_PER_1K_CHARS`).
+doet, ook het ElevenLabs-stemmodel, kies je in het dashboard ("Models per step (Claude
+and voice)"); zie `b2a/settings.py`. De stemprijs is credits x `PRICE_TTS_PER_1K_CHARS`
+(standaard $0,068 per 1000 credits, Creator jaarlijks); `voice_credits` in meta.json
+geeft het aantal credits, en het dashboard toont hoeveel credits er deze maand over zijn.
 
 ## Wat er per Short wordt opgeslagen
 

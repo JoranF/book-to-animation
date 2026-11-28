@@ -83,7 +83,7 @@ aansluiten.
 | Dienst | Waarvoor | Env-variabele (naam) | Kosten |
 | --- | --- | --- | --- |
 | Anthropic (Claude API) | Scripts, trend-briefs, clips kiezen en reviewen | `ANTHROPIC_API_KEY` | per gebruik, centen per Short |
-| ElevenLabs | Stemmen (model Eleven v4) | `ELEVENLABS_API_KEY` | abonnement (Starter ±$5/mnd ≈ 50 Shorts) |
+| ElevenLabs | Stemmen (model Eleven v4) | `ELEVENLABS_API_KEY` | Creator (121k credits/mnd, 3 mnd gratis; v4 = 1 credit per teken, ±550-800 per Short ≈ 150 Shorts/mnd) |
 | Twitch | Streams en VOD's voor stream-clipper | `TWITCH_CLIENT_ID`, `TWITCH_CLIENT_SECRET` | gratis |
 | ScrapeCreators (optioneel) | TikTok-trends | `SCRAPECREATORS_API_KEY` | ±1 credit per zoekopdracht |
 | Whop (optioneel) | Betaalde clipping-campagnes | `WHOP_CLIENT_ID`, `WHOP_CLIENT_SECRET` | - |

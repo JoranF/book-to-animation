@@ -85,7 +85,8 @@ in square brackets. Start a line with one tag for the emotion when it helps \
 ([sighs], [laughs], [curious], [mischievously], [annoyed], [deadpan], \
 [softly], [excited]) and put [pause] or [long pause] exactly where a beat of \
 silence makes the line land: before a punchline, after a hard question, \
-before the last line. Use "..." for a trailing-off thought and a dash for a \
+before the last line. When one speaker cuts in on the other, start the \
+reply with [jumping in] so it sounds like a real conversation. Use "..." for a trailing-off thought and a dash for a \
 cut-off. At most 2 tags per line, none on most narrator lines. Tags are not \
 shown in the captions and do not count as words. Everybody talks at a normal \
 conversational volume: never shout, scream or whisper, no WORDS IN CAPITALS \

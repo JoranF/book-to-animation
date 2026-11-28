@@ -257,3 +257,20 @@ def test_delivery_tags_stay_out_of_captions():
     checked = script_mod.validate(script, BOOK)
     assert checked["scenes"][0]["voice_text"].startswith("[sighs]")
     assert "[" not in checked["scenes"][0]["narration"]
+
+
+def test_elevenlabs_plan_usage_counts_shorts_left(monkeypatch):
+    class Reply:
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"tier": "creator", "character_count": 21000, "character_limit": 121000,
+                    "next_character_count_reset_unix": 1798495144}
+    monkeypatch.setenv("ELEVENLABS_API_KEY", "k")
+    monkeypatch.setattr(voice.requests, "get", lambda *a, **k: Reply())
+    u = voice.plan_usage([1000, 1000, None, 0])
+    assert u["ok"] and u["left"] == 100000 and u["per_short"] == 1000 and u["shorts_left"] == 100
+    assert u["resets"].startswith("2026-12")
+    monkeypatch.delenv("ELEVENLABS_API_KEY")
+    assert voice.plan_usage()["ok"] is False

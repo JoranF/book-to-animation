@@ -177,3 +177,16 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   meta.json), feedback-loop groepeert per stijl, dashboard-blok "A/B test: art
   style" met stand `auto` (50/50, daarna winnaar vaker) / `ab` / één stijl.
   Zie [stijl-remaster.md](stijl-remaster.md). A/B voor de stream clipper loopt apart.
+- Joran: "we should use better models" / "v4" voor de stemmen. Gecontroleerd: de
+  pipeline draait al sinds 26-11 op **Eleven v4** (`eleven_v4`, nieuwste model); de
+  echte Shorts op de server melden `elevenlabs:eleven_v4`, dus v4 met
+  `/with-timestamps` werkt en er is niet teruggevallen. Nieuw: het stemmodel is
+  kiesbaar in het dashboard ("Models per step (Claude and voice)", v4 / v3 /
+  Multilingual v2 / Flash v2.5), `meta.json` bewaart `voice_credits` per Short,
+  het dashboard toont credits gebruikt/over deze maand en hoeveel Shorts er nog
+  passen (`/api/voice/usage`). v4 kost 1 credit per teken (getest: 73 tekens = 73
+  credits), Flash 0,5. `PRICE_TTS_PER_1K_CHARS` standaard 0.068 (Creator $8,25/mnd
+  jaarlijks voor 121k credits); Joran heeft Creator 3 maanden gratis, dus zolang
+  kost de stem binnen 121k credits/maand niets extra. Scriptschrijver mag nu
+  `[jumping in]` gebruiken als iemand de ander onderbreekt. PR 16 (gelijk volume,
+  geen schreeuwtags) blijft staan. Voor/na-fragment in ElevenLabs (flow) gemaakt.
