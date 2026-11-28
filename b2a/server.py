@@ -23,6 +23,8 @@ from . import assets, config, learn, music, pipeline, plan as plan_mod, script a
 async def lifespan(_: FastAPI):
     resume_jobs()
     threading.Thread(target=worker, daemon=True).start()
+    if os.environ.get("ASSET_PREVIEWS", "1") != "0":   # previews in the current art style
+        threading.Thread(target=assets.refresh_previews, daemon=True).start()
     yield
 
 

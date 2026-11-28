@@ -27,6 +27,12 @@ ANALYSIS_MODEL = os.environ.get("ANALYSIS_MODEL", "claude-sonnet-5-5")
 ANALYSIS_EFFORT = os.environ.get("ANALYSIS_EFFORT", "medium")
 # New characters, props and sets for the asset library (b2a/assets.py): made
 # once when a script needs them, then reused by every later Short.
+# Look of the 3D world: "remaster" (rounder, more detailed, painted materials,
+# soft light; default since 2026-11-28) or "classic" (the first flat low-poly look).
+ART_STYLE = os.environ.get("ART_STYLE", "remaster").strip().lower()
+REMASTER = ART_STYLE != "classic"
+STYLE_WORDS = ("a stylised handheld-remaster 3D game style (rounded, detailed, hand-painted look)"
+               if REMASTER else "a late-90s low-poly game style")
 ASSET_MODEL = os.environ.get("ASSET_MODEL", "claude-sonnet-5-5")
 ASSET_EFFORT = os.environ.get("ASSET_EFFORT", "medium")
 ASSET_MAX_NEW = int(os.environ.get("ASSET_MAX_NEW", "3"))   # new assets per Short, 0 = only the library

@@ -152,3 +152,15 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   `python -m b2a.cli clarity` test oude Shorts opnieuw. Let op: het dashboard had
   `clarity_min` = 7 bewaard; dat wint van de nieuwe standaard tot je het aanpast.
 - Zie [cast-en-duidelijkheid.md](cast-en-duidelijkheid.md).
+
+## 28-11-2026: meer detail, remaster-stijl
+
+- Joran: animaties te low-poly, liever meer detail, een beetje als een handheld-
+  remaster van een klassieke 3D-game (alleen de algemene stijl, eigen personages).
+- Nieuw: `ART_STYLE=remaster` (standaard): afgeronde vormen, meer polygonen,
+  geschilderde materialen met randlicht, zachte schaduwen + anti-aliasing +
+  denoiser, gedetailleerde gezichten en kleding, aangeklede sets en props,
+  540x960 renderen en een lichter CRT-filter. `ART_STYLE=classic` = oude look.
+- Asset library: recepten en cast-looks krijgen de stijl vanzelf; previews worden
+  bij een stijlwissel opnieuw getekend; ontwerpprompt vraagt meer detail.
+- Rendertijd ~1,4-1,5x (Short ~8 → ~11-12 min). Zie [stijl-remaster.md](stijl-remaster.md).
