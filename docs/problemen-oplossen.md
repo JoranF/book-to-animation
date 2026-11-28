@@ -79,3 +79,28 @@ regel toevoegen zonder alle andere te wissen, dus doe het zelf in de browser.
 
 Opent het panel in de browser wel? Dan de connector opnieuw verbinden in de
 claude.ai-instellingen. Opent het panel ook niet: zie 521 hierboven.
+
+## Postiz geeft "413 Payload Too Large" (cloudflare)
+
+Cloudflare (gratis plan) laat geen uploads boven 100 MB door naar postiz.joranit.com. De
+stream-clipper uploadt video's daarom over het interne Docker-netwerk
+(`POSTIZ_UPLOAD_URL`, standaard `http://postiz-postiz-ahlwne-postiz-app-1:5000`) en maakt een
+video die toch via het publieke domein moet eerst kleiner dan 95 MB. Komt de fout terug: kijk of
+de Postiz-container nog zo heet (Dokploy > postiz > containers) en of clipper/worker in
+`dokploy-network` zitten (zie stream-clipper `docker-compose.yml`).
+
+## Stem ineens zacht, dan schreeuwen
+
+Kwam door de acteer-tags (`[shouts]`, `[whispers]`) en een lage `ELEVENLABS_STABILITY`.
+Nu: elke regel wordt los op hetzelfde volume gebracht (compressor + loudnorm in
+`b2a/voice.py`, `LEVEL_LINE`), schreeuw-tags en WOORDEN IN HOOFDLETTERS gaan er voor
+ElevenLabs uit, en de stabiliteit staat standaard op 0.5. Nog te wild? Zet
+`ELEVENLABS_STABILITY` op 0.6-0.7 in Dokploy.
+
+## Losse blokjes in beeld
+
+Dat waren de gloeiende `cube`-props (de regie gebruikte ze voor "woorden" of "ideeën" in de
+lucht) en props die midden in de lucht hingen (een telefoon "in de hand"). `cube` zit niet
+meer in de kit (oude scripts: wordt weggelaten) en props boven bureauhoogte worden op het
+bureau of de grond gezet (`b2a/stage.py`, `_ground_props`).
+

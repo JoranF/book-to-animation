@@ -17,7 +17,7 @@ ACTIONS = ["idle", "walk", "trudge", "slump", "stop", "point", "point_viewer", "
            "talk", "shrug", "shake_head", "facepalm", "startle", "laugh"]
 HEIGHTS = {"youth": 1.6, "philosopher": 1.2, "father": 1.7, "grey": 1.6}
 PROPS = ["desk", "paper_tower", "falling_paper", "lamp", "floating_head", "bookshelf", "fireplace",
-         "door", "path", "cube", "easel", "briefcase", "big_backpack", "tree", "house", "cloud",
+         "door", "path", "easel", "briefcase", "big_backpack", "tree", "house", "cloud",
          "sun", "hill", "island", "bed", "window", "rug", "chair"]
 CAMERA_MOVES = ["static", "push_in", "pull_back", "orbit", "rise", "track"]
 HEADS = ["mom", "boss", "stranger"]
@@ -75,9 +75,13 @@ PROP: {"type": TYPE, "pos": [x, y] or [x, y, z], ...}. TYPE, one of:
 - "floating_head" ("who": "mom"|"boss"|"stranger", pos [x, y, z] with z about 3, "follow": metres per second to the right)
 - "bookshelf", "fireplace" (against the back wall, y about 4.15)
 - "door" ("color": "#rrggbb", glows), "path" ("from": [x, y], "to": [x, y]: a road on the ground)
-- "cube" (glowing, "color", pos [x, y, z], optional "to": [x, y, z] to fly there, "start", "span" seconds)
 - "easel" (a painting appears on it), "briefcase", "big_backpack" (lying on the ground, "size")
 - "tree", "house" ("color", "roof"), "cloud" (pos [x, y, z] far away, e.g. [-5, 22, 7]), "sun", "hill"
+
+Props stand on the floor, or on a desk with "z" 0.66. Nobody holds a prop and
+nothing hangs in the air (only floating_head, cloud, sun and window go up high).
+Never show words, a text, thoughts or an idea as floating shapes or blocks: show
+it with the actors (a reaction, a gesture) or with a real thing in the kit.
 
 CAMERA: {"move": "static"|"push_in"|"pull_back"|"orbit"|"rise"|"track",
 "target": [x, y, z], "dist": metres, "height": camera height, "angle": degrees around the target}
@@ -120,6 +124,33 @@ def _where(ref: Any, actors: list[dict[str, Any]], what: str) -> list[float]:
     return list(ref)
 
 
+RETIRED = {"cube"}
+UP_HIGH = {"floating_head", "cloud", "sun", "window", "falling_paper", "path"}
+DESK_Z = 0.66
+GROUND_Z = {"hill_sunrise": 0.97}
+
+
+def _ground_props(stage: dict[str, Any]) -> None:
+    """Things the stager put in mid-air (a phone "in a hand", a lamp above
+    the bed) float as loose blocks: put them on the desk when there is one,
+    else on the ground."""
+    ground = GROUND_Z.get(stage.get("set"), 0.0)
+    desks = [p["pos"][:2] for p in stage["props"] if p.get("type") == "desk" and isinstance(p.get("pos"), list)]
+    for prop in stage["props"]:
+        if prop["type"] in UP_HIGH:
+            continue
+        pos = prop.get("pos")
+        z = pos[2] if isinstance(pos, list) and len(pos) > 2 else prop.get("z")
+        if not isinstance(z, (int, float)) or z <= max(ground, DESK_Z) + 0.35:
+            continue
+        x, y = (pos or [0, 0])[:2] if isinstance(pos, list) else (0, 0)
+        on_desk = ground == 0.0 and any(abs(x - dx) < 0.7 and abs(y - dy) < 0.4 for dx, dy in desks)
+        new_z = DESK_Z if on_desk else ground
+        if isinstance(pos, list) and len(pos) > 2:
+            pos[2] = new_z
+        prop["z"] = new_z
+
+
 def validate(stage: Any, library: dict[str, Any] | None = None) -> dict[str, Any]:
     """Raise ValueError with a clear message when a stage uses unknown parts.
     `library` is assets.known(): the kit plus everything in the asset library."""
@@ -136,6 +167,9 @@ def validate(stage: Any, library: dict[str, Any] | None = None) -> dict[str, Any
         raise ValueError(f"unknown set '{stage.get('set')}', choose from {sets} or add it to new_assets")
     if not isinstance(stage.setdefault("props", []), list):
         raise ValueError("props must be a list")
+    # Glowing cubes were used as stand-ins for words and ideas and showed up as
+    # loose blocks in the picture: they are no longer part of the kit.
+    stage["props"] = [p for p in stage["props"] if not (isinstance(p, dict) and p.get("type") in RETIRED)]
     for prop in stage["props"]:
         if not isinstance(prop, dict):
             raise ValueError("every prop must be an object")
@@ -148,10 +182,9 @@ def validate(stage: Any, library: dict[str, Any] | None = None) -> dict[str, Any
             _vec(prop["pos"], (2, 3), f"{prop['type']}.pos")
         if prop["type"] == "floating_head" and prop.get("who", "mom") not in HEADS:
             raise ValueError(f"floating_head.who must be one of {HEADS}")
-        if prop["type"] in ("floating_head", "cube", "cloud", "sun", "window") and "pos" in prop:
+        if prop["type"] in ("floating_head", "cloud", "sun", "window") and "pos" in prop:
             _vec(prop["pos"], (3,), f"{prop['type']}.pos")
-        if "to" in prop and prop["type"] == "cube":
-            _vec(prop["to"], (3,), "cube.to")
+    _ground_props(stage)
     actors = stage.setdefault("actors", [])
     if len(actors) > 8:
         raise ValueError("at most 8 actors per scene")

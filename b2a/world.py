@@ -497,21 +497,6 @@ def prop_path(p) -> Updater | None:
     return None
 
 
-def prop_cube(p) -> Updater:
-    x, y, z = p.get("pos", (0, 0, 1))
-    size = p.get("size", 0.28)
-    cube = shape("box", p.get("color", "#3fa9ff"), (size, size, size), (x, y, z), glow=1.6)
-    to = p.get("to")
-    start, span = p.get("start", 0.4), p.get("span", 1.2)
-
-    def update(t, T):
-        k = ease((t - start) / span) if to else 0
-        here = Vector((x, y, z)).lerp(Vector(to), k) if to else Vector((x, y, z))
-        cube.location = here + Vector((0, 0, 0.03 * sin(t * 3 + x)))
-        cube.rotation_euler = (0.3, 0.2, t * 1.6 + x)
-    return update
-
-
 def prop_easel(p) -> Updater:
     x, y = p.get("pos", (0, 0))
     for dx in (-0.3, 0.3):
@@ -637,7 +622,7 @@ def prop_chair(p) -> Updater | None:
 PROPS: dict[str, Callable] = {
     "desk": prop_desk, "paper_tower": prop_paper_tower, "falling_paper": prop_falling_paper,
     "lamp": prop_lamp, "floating_head": prop_floating_head, "bookshelf": prop_bookshelf,
-    "fireplace": prop_fireplace, "door": prop_door, "path": prop_path, "cube": prop_cube,
+    "fireplace": prop_fireplace, "door": prop_door, "path": prop_path,
     "easel": prop_easel, "briefcase": prop_briefcase, "big_backpack": prop_big_backpack,
     "tree": prop_tree, "house": prop_house, "cloud": prop_cloud, "sun": prop_sun, "hill": prop_hill,
     "island": prop_island, "bed": prop_bed, "window": prop_window, "rug": prop_rug, "chair": prop_chair,

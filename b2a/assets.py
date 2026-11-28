@@ -66,7 +66,7 @@ BUILTIN: dict[str, dict[str, dict[str, Any]]] = {
         "falling_paper": {"tags": ["papers", "falling"]}, "lamp": {"tags": ["light", "lamp"]},
         "floating_head": {"tags": ["head", "judge", "opinion"]}, "bookshelf": {"tags": ["books", "shelf"]},
         "fireplace": {"tags": ["fire", "fireplace", "warm"]}, "door": {"tags": ["door", "exit", "portal"]},
-        "path": {"tags": ["road", "path", "way"]}, "cube": {"tags": ["cube", "block", "glowing"]},
+        "path": {"tags": ["road", "path", "way"]},
         "easel": {"tags": ["painting", "canvas", "art"]}, "briefcase": {"tags": ["bag", "case", "work", "job"]},
         "big_backpack": {"tags": ["bag", "backpack", "burden", "load"]}, "tree": {"tags": ["tree", "nature"]},
         "house": {"tags": ["house", "home", "building"]}, "cloud": {"tags": ["cloud", "sky"]},
