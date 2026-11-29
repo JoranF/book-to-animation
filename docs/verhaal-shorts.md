@@ -43,26 +43,51 @@ aanpak als onze pipeline.
   `examples/story-yellow-house/` (script, assets, render-script). Video in de projectmap:
   `shorts/yellow-house-story-poc-v1.mp4` (gratis Piper-stem, geen ElevenLabs).
 
+## Verhaal-schrijver (gebouwd 29-11-2026, tweede PR)
+
+Een aflevering met `"format": "story_arc"` wordt een verhaal-Short:
+
+- **Schrijver** (Opus): krijgt de verhaalregels (`STORY_ARC_RULES` in
+  `b2a/script.py`) bovenop de gewone regels: één plot dat het idee *bewijst*
+  zonder te preken, 110-140 woorden, 10-16 zinnen. Eerst een plan met hook
+  (raadselachtige actie), inzet, conflict, dieptepunt, twist (vooraf opgezet met
+  een detail) en payoff. Namen voor de hoofdpersoon en de tegenpartij, 3+ plekken.
+  De verteller vertelt; de cast van het boek mag rollen spelen en zegt samen
+  hooguit 4 zinnen, ook in een dialoog-boek (de stijlcheck wordt dan "verhaal").
+  Nooit verzonnen gebeurtenissen als echte geschiedenis brengen, geen echte
+  levende mensen, geen verhaal uit het boek navertellen.
+- **Duidelijkheidscheck**: de testkijker moet ook de plot kunnen navertellen;
+  een ontbrekende stap of een twist die niet was opgezet is een "major" probleem.
+- **Regie** (Sonnet): schrijft eerst een **verhaalbijbel** (plekken, wie speelt
+  wie, welke dingen in welke kleur waar) en geeft elke zin 1-3 shots die op een
+  woord knippen (minstens 3 woorden per shot), met shotgroottes als een
+  storyboard. De bijbel staat in `script.json` (`bible`).
+- **Series**: `"part"`/`"parts"` maakt deel 1 een cliffhanger (geen payoff) en
+  `"continues": "<episode-id>"` geeft deel 2 de tekst van het gemaakte deel 1
+  mee, met een recap van één zin als hook. "Next" kiest deel 2 pas als deel 1
+  gemaakt is.
+- **Hoe start je er een?** In het dashboard bij "Own topic" de format "Story"
+  kiezen, of via de API `{"topic": ..., "format": "story_arc"}`, of CLI
+  `--format story_arc`. Vrije onderwerpen worden nooit vanzelf een verhaal.
+  In het Courage-plan staan twee verhaal-afleveringen: `n3-10` en `n3-11`
+  ("The violinist nobody stopped for", deel 1 en 2).
+- **Nog niet getest tegen de echte Claude API** (alleen met nep-antwoorden in
+  `tests/test_story_writer.py`): kijk de eerste echte verhaal-Short na (shots
+  per zin, bijbel, kosten van de regie-stap).
+
 ## Nog te bouwen (voorstel, in volgorde)
 
-1. **Verhaal-schrijver** (`format: "story"` in het episodeplan): de schrijver
-   krijgt een vaste boog: raadselachtige hook → inzet → conflict → dieptepunt →
-   twist → payoff (of cliffhanger bij deel 1). Een waargebeurd-achtig of
-   verzonnen verhaal dat het idee *bewijst* in plaats van uitlegt. De regie-stap
-   (stager) maakt dan 2-3 shots per zin en een **verhaalbijbel** (wie, welke
-   plekken, welke kleur heeft welk huis), zodat alles tussen shots gelijk blijft.
-   De duidelijkheidscheck vraagt "kun je het verhaal navertellen?".
-2. **Kit-uitbreidingen** die de referentie heeft en wij niet:
+1. **Kit-uitbreidingen** die de referentie heeft en wij niet:
    - voertuigen en props die over een pad rijden (trein, ambulance), nu alleen
      wiebelen/draaien/pulseren;
-   - een prop vasthouden (krant, kopje, kwast);
+   - een prop vasthouden (krant, kopje, kwast, viool);
    - borden/kranten met een paar woorden tekst (echte tekst-texture, geen blokjes);
    - emotie-effecten: rood/paars hoofd, stoomwolkjes, zweetdruppel;
    - camera: whip-pan-overgang met bewegingsonscherpte, lage hoek, luchtshot.
-3. **Series**: deel 1 eindigt op een cliffhanger, deel 2 komt een dag later
-   (episodeplan krijgt `part_of`, posttekst "part 2 on my profile").
-4. **A/B-test** verhaal vs. idee-Short in de feedback-loop (zoals de stijltest).
-5. **Long form** = hoofdstukken van story mode achter elkaar (zie het long-form-plan).
+2. **Posten van series**: deel 2 een dag na deel 1 inplannen, posttekst
+   "part 2 on my profile".
+3. **A/B-test** verhaal vs. idee-Short in de feedback-loop (zoals de stijltest).
+4. **Long form** = hoofdstukken van story mode achter elkaar (zie het long-form-plan).
 
 ## Kosten en rendertijd
 

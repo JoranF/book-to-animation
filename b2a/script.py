@@ -109,6 +109,51 @@ Return ONLY JSON:
 "music_mood": "one of {moods}", \
 "scenes": [{{"speaker": "...", "narration": "...", "image": "..."}}]}}"""
 
+STORY_ARC_RULES = """
+
+STORY ARC (this episode is a story_arc; these rules REPLACE the length, the \
+plan and the order above, all other rules stay):
+- Tell ONE plot that proves the idea without lecturing: a person wants \
+something, the idea is what they do differently, and the ending shows they \
+were right (or what it cost them). It may be an invented everyday story or a \
+short history-like anecdote, but never present invented events as real \
+history, never use real living people, and never retell a story from the book.
+- The narrator tells the story; the STYLE rule above about who speaks how \
+much does not apply. The book's cast may play the people in the story (with \
+their own names in it) and speak 2 to 4 short lines in total; other people \
+are silent extras.
+- 110 to 140 words of narration (45 to 55 seconds), 10 to 16 scenes. Every \
+scene is ONE short line, and lines run on like one story told by a good \
+storyteller ("Then summer comes." "Nobody waved anymore.").
+- Plan it first (fill "plan"): "idea" (one plain sentence), "hook" (a \
+strange action or result that makes people ask why, e.g. "She painted her \
+house yellow. The whole street turned on her."), "stakes" (what they could \
+lose), "conflict" (who or what is against them), "low_point" (the moment it \
+looks like they were wrong), "twist" (the turn nobody saw coming, set up \
+earlier with a small detail), "payoff" (how it ends and what it shows).
+- Order: hook (first 2 seconds) -> who, where, what they want -> the \
+conflict, with one quoted line from the other side -> they stick to it -> \
+low point -> twist -> payoff -> one last line or question for the viewer. \
+Say the idea plainly at most once, near the end, in the words of the story.
+- Use names: the main character and the other side each get a name; keep \
+every detail the twist needs visible earlier (the colour, the object, the \
+place). 3 or more places, and a change of time (night, winter, years later) \
+when the plot needs it.
+- In "image", describe the shot as a storyboard: where we are, who is in it, \
+what they do, and the one thing the viewer must see. A line may need 2 or 3 \
+pictures; write them all, separated by " | ".
+%s"""
+
+STORY_CLIFFHANGER = """- This is part %d of %d. End on the low point or just before the \
+twist with a line that makes them want the next part ("Then summer comes, \
+and something strange happens."). Do NOT give the payoff; the last scene \
+says the next part is coming in a few words."""
+
+STORY_CONTINUES = """- This is part %d of %d and continues the earlier part below. Open \
+with a 1-line recap that still works as a hook for a new viewer, then go on \
+from where it stopped, with the same names, places and details:
+%s"""
+
 CHECK_SYSTEM = """You test scripts of animated YouTube Shorts on viewers who \
 have never heard of the idea. Read the lines as a tired 16-year-old scrolling \
 at night who hears each line ONCE, in order, with no pictures. Be strict: if \
@@ -158,6 +203,29 @@ per second, so "at" times fit the line.
 Return ONLY JSON: {{"stages": [STAGE for scene 1, STAGE for scene 2, ...], \
 "new_assets": [...] (leave it out when nothing new is needed)}} with \
 exactly one stage per scene, in order."""
+
+STORY_STAGE = """
+
+STORY MODE: this Short tells a plot, so it is cut like a film: a new picture \
+every 1.5 to 2 seconds. Give a scene 1 to 3 SHOTS instead of one stage: \
+{{"shots": [{{"at_word": 0, ...STAGE}}, {{"at_word": 6, ...STAGE}}]}}. \
+"at_word" is the word of the line (counted from 0, see "words") where the \
+cut happens; the first shot starts at 0 and every shot lasts at least 3 words. \
+Plain STAGE objects (one shot) are fine for short lines. Mix the shot sizes \
+like a storyboard: an establishing wide shot when the place or the time \
+changes, a close-up ("focus") on a face for every reaction, a detail shot of \
+the one thing the viewer must see (the object of the twist), a tracking shot \
+when someone travels. Never the same framing twice in a row.
+
+CONTINUITY: first write a "bible": {{"places": {{name: "set + what is where"}}, \
+"people": {{name: "who plays them (an actor 'who') and their usual mood"}}, \
+"things": {{name: "prop type, colour and where it stands"}}}}. Then keep to it in \
+every shot: the same person is always the same "who", a house that is yellow \
+stays yellow at the same spot, a place keeps its set. Return \
+{{"bible": ..., "stages": [...], "new_assets": [...]}}."""
+
+MAX_STORY_SHOTS = 3
+
 
 def kit_summary(book: dict[str, Any] | None = None) -> str:
     cast = ", ".join(c.get("name", k) for k, c in cast_mod.characters(book or {}).items()) or "the youth, the philosopher"
@@ -252,7 +320,8 @@ def _validate_shots(scene: dict[str, Any], number: int) -> None:
     scene["stage"] = shots[0]["stage"]
 
 
-def validate_dialogue(script: dict[str, Any], book: dict[str, Any] | None = None) -> dict[str, Any]:
+def validate_dialogue(script: dict[str, Any], book: dict[str, Any] | None = None,
+                      story: bool = False) -> dict[str, Any]:
     """Check the writer's part (lines, speakers) before anything is staged."""
     scenes = script.get("scenes") or []
     speakers = allowed_speakers(script, book)
@@ -267,8 +336,9 @@ def validate_dialogue(script: dict[str, Any], book: dict[str, Any] | None = None
             raise ValueError(f"Scene {number}: '{scene['speaker']}' is not in this book's cast; "
                              f"the speaker must be one of {speakers}")
     words = sum(len(strip_tags(str(s.get("voice_text") or s.get("narration"))).split()) for s in scenes)
-    if not 60 <= words <= 135:
-        raise ValueError(f"Narration has {words} words, expected 80-105")
+    low, high = (100, 150) if story else (60, 135)
+    if not low <= words <= high:
+        raise ValueError(f"Narration has {words} words, expected " + ("110-140" if story else "80-105"))
     return script
 
 
@@ -293,7 +363,12 @@ def _lines(script: dict[str, Any]) -> str:
                      for i, s in enumerate(script["scenes"], 1))
 
 
-def check_clarity(script: dict[str, Any]) -> dict[str, Any]:
+STORY_CHECK = ("\nThis Short is a story. In \"situation\", retell the plot in one sentence (who wanted "
+               "what, what went wrong, how it ended). A missing step in the plot, a twist that was not set up, "
+               "or not knowing who is who is a major problem.")
+
+
+def check_clarity(script: dict[str, Any], story: bool = False) -> dict[str, Any]:
     """A first-time viewer rates how clear the lines are: score 1-10 and the
     problems per line, each "major" (the idea or the situation gets lost) or "minor"."""
     def check(data: dict[str, Any]) -> dict[str, Any]:
@@ -317,7 +392,7 @@ def check_clarity(script: dict[str, Any]) -> dict[str, Any]:
         return {"score": max(1, min(int(round(score)), 10)), "understood": str(data.get("understood") or ""),
                 "situation": str(data.get("situation") or ""), "problems": out}
 
-    user = f"The lines of the Short, in order:\n{_lines(script)}"
+    user = f"The lines of the Short, in order:\n{_lines(script)}" + (STORY_CHECK if story else "")
     result, _ = _ask_json(CHECK_SYSTEM, [{"role": "user", "content": user}], check,
                           model=config.CHECK_MODEL, effort=config.CHECK_EFFORT, step="clarity",
                           max_tokens=4000, tries=2)
@@ -344,8 +419,9 @@ def _fix_request(script: dict[str, Any], clarity: dict[str, Any], lint: list[dic
             "and the humour, and every rule. Return the full JSON only.")
 
 
-def stage_scenes(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]:
-    """Build the 3D stage of every scene that has none yet (on STAGE_MODEL)."""
+def stage_scenes(script: dict[str, Any], book: dict[str, Any], story: bool = False) -> dict[str, Any]:
+    """Build the 3D stage of every scene that has none yet (on STAGE_MODEL).
+    In story mode a scene may get up to 3 shots that cut on a word of its line."""
     scenes = script["scenes"]
     if all(isinstance(s.get("stage"), dict) for s in scenes):
         return script                                # hand-made, or already staged
@@ -366,32 +442,74 @@ def stage_scenes(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]
             if isinstance(stage, dict):
                 rename_assets(stage, renames)
         library = assets.known()
-        out: list[dict[str, Any]] = []
-        for number, (stage, scene) in enumerate(zip(stages, scenes), 1):
+        out: list[Any] = []
+        last: dict[str, Any] | None = None           # the shot before, for "props": "same"
+
+        def one(stage: Any, where: str) -> dict[str, Any]:
             if isinstance(stage, dict) and stage.get("props") == "same":
-                if not out or out[-1]["set"] != stage.get("set"):
-                    raise ValueError(f"Scene {number}: \"props\": \"same\" needs the same set as the scene before")
-                stage["props"] = json.loads(json.dumps(out[-1]["props"]))
+                if not last or last["set"] != stage.get("set"):
+                    raise ValueError(f"{where}: \"props\": \"same\" needs the same set as the shot before")
+                stage["props"] = json.loads(json.dumps(last["props"]))
             try:
                 stage = stage_mod.validate(stage, library)
             except ValueError as exc:
-                raise ValueError(f"Scene {number} stage: {exc}") from exc
+                raise ValueError(f"{where} stage: {exc}") from exc
             for actor in stage["actors"]:
                 if actor["who"] not in own_cast and _recurring(actor["who"]):
-                    raise ValueError(f"Scene {number}: '{actor['who']}' is a recurring character of another book; "
+                    raise ValueError(f"{where}: '{actor['who']}' is a recurring character of another book; "
                                      f"this book's cast is {sorted(own_cast)} (or a silent extra)")
-            if scene["speaker"] != "narrator" and scene["speaker"] not in {a["who"] for a in stage["actors"]}:
+            return stage
+
+        for number, (stage, scene, info) in enumerate(zip(stages, scenes, brief), 1):
+            raw = stage.get("shots") if story and isinstance(stage, dict) and "shots" in stage else None
+            if raw is None:
+                last = stage = one(stage, f"Scene {number}")
+                shown = {a["who"] for a in stage["actors"]}
+                out.append(stage)
+            else:
+                if not isinstance(raw, list) or not 1 <= len(raw) <= MAX_STORY_SHOTS:
+                    raise ValueError(f"Scene {number}: 'shots' must be a list of 1 to {MAX_STORY_SHOTS} shots")
+                shots, before = [], -3
+                for k, shot in enumerate(raw, 1):
+                    if not isinstance(shot, dict):
+                        raise ValueError(f"Scene {number} shot {k} must be an object")
+                    at = 0 if k == 1 else shot.get("at_word")
+                    bad = not isinstance(at, int) or isinstance(at, bool)
+                    if bad or (k > 1 and not before + 3 <= at <= info["words"] - 3):
+                        raise ValueError(f"Scene {number} shot {k}: 'at_word' must be at least 3 words after the "
+                                         f"cut before and 3 words before the end of the line ({info['words']} words)")
+                    body = {key: v for key, v in shot.items() if key != "at_word"}
+                    last = one(body, f"Scene {number} shot {k}")
+                    shots.append({"at_word": at, "stage": last})
+                    before = at
+                shown = {a["who"] for sh in shots for a in sh["stage"]["actors"]}
+                out.append({"shots": shots})
+            if scene["speaker"] != "narrator" and scene["speaker"] not in shown:
                 raise ValueError(f"Scene {number}: the speaker '{scene['speaker']}' must be an actor in the stage")
-            out.append(stage)
         return out
 
     system = STAGE_SYSTEM.format(characters=characters, guide=stage_mod.GUIDE, library=assets.library_guide(),
                                  max_new=max(config.ASSET_MAX_NEW, 0))
+    if story:
+        system += STORY_STAGE.format()
     user = f"The scenes (JSON):\n{json.dumps(brief, ensure_ascii=False)}"
-    stages, _ = _ask_json(system, [{"role": "user", "content": user}], check,
+    bible: dict[str, Any] = {}
+
+    def checked(data: dict[str, Any]) -> list[Any]:
+        if story and isinstance(data.get("bible"), dict):
+            bible.update(data["bible"])
+        return check(data)
+
+    stages, _ = _ask_json(system, [{"role": "user", "content": user}], checked,
                           model=config.STAGE_MODEL, effort=config.STAGE_EFFORT, step="staging", max_tokens=32000)
     for scene, stage in zip(scenes, stages):
-        scene["stage"] = stage
+        if "shots" in stage:
+            scene["shots"] = stage["shots"]
+            scene["stage"] = stage["shots"][0]["stage"]
+        else:
+            scene["stage"] = stage
+    if bible:
+        script["bible"] = bible
     if made:
         script["assets_made"] = made
     return script
@@ -504,36 +622,53 @@ def write_script(book: dict[str, Any], episode: dict[str, Any], learnings: str =
     system = WRITER_SYSTEM.format(characters=cast_mod.describe(book), style_rules=cast_mod.style_rules(book),
                                   speakers=", ".join(f'"{k}"' for k in cast_mod.speakers(book)),
                                   kit=kit_summary(book), jargon=JARGON_EXAMPLES, moods="|".join(music.MOODS))
-    check = lambda data: validate_dialogue(data, book)  # noqa: E731
+    story = fmt == "story_arc"
+    if story:
+        system += story_rules(episode)
+    check = lambda data: validate_dialogue(data, book, story)  # noqa: E731
     script, convo = _ask_json(system, [{"role": "user", "content": user}], check,
                               model=config.SCRIPT_MODEL, effort=config.SCRIPT_EFFORT, step="script")
 
     if config.CLARITY_MIN > 0:
         try:
-            script = improve_clarity(script, book, system, convo)
+            script = improve_clarity(script, book, system, convo, story)
         except RuntimeError as exc:      # the check is a safety net, never a reason to stop
             print(f"[script] clarity check skipped: {exc}")
     cast_mod.ensure_assets(book)         # the book's recurring characters exist and are locked
-    return validate(stage_scenes(script, book), book)
+    if story:
+        script["format"] = "story_arc"
+    return validate(stage_scenes(script, book, story), book)
+
+
+def story_rules(episode: dict[str, Any]) -> str:
+    """The story-arc rules for the writer, with the cliffhanger or recap of a series."""
+    part, parts = episode.get("part"), episode.get("parts")
+    extra = ""
+    if isinstance(part, int) and isinstance(parts, int) and 1 <= part <= parts and parts > 1:
+        if part > 1 and episode.get("previously"):
+            extra = STORY_CONTINUES % (part, parts, episode["previously"])
+        if part < parts:
+            extra = (extra + "\n" if extra else "") + STORY_CLIFFHANGER % (part, parts)
+    return STORY_ARC_RULES % extra
 
 
 def improve_clarity(script: dict[str, Any], book: dict[str, Any], system: str,
-                    convo: list[dict[str, Any]]) -> dict[str, Any]:
+                    convo: list[dict[str, Any]], story: bool = False) -> dict[str, Any]:
     """Test the lines on a first-time viewer; rewrite up to CLARITY_ROUNDS times and
     keep the clearest version."""
-    lint = clarity_mod.lint(script, book)
-    clarity = check_clarity(script)
+    lint = clarity_mod.lint(script, book, story)
+    clarity = check_clarity(script, story)
     first = clarity["score"]
     best = (clarity["score"], script, clarity, lint)
     rounds = 0
-    check = lambda data: validate_dialogue(data, book)  # noqa: E731
+    check = lambda data: validate_dialogue(data, book, story)  # noqa: E731
     while needs_fix(clarity, lint) and rounds < max(config.CLARITY_ROUNDS, 0):
         rounds += 1
         convo = convo + [{"role": "user", "content": _fix_request(script, clarity, lint)}]
         script, convo = _ask_json(system, convo, check, model=config.SCRIPT_MODEL, effort="medium",
                                   step="script_fix")
-        lint = clarity_mod.lint(script, book)
-        clarity = check_clarity(script)
+        lint = clarity_mod.lint(script, book, story)
+        clarity = check_clarity(script, story)
         if clarity["score"] >= best[0]:
             best = (clarity["score"], script, clarity, lint)
     _, script, clarity, lint = best

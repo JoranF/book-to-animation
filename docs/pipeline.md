@@ -15,7 +15,7 @@ Dit is de uitleg in gewone taal, voor wie het moet leren.
 | 3 | **Beeld** | Headless Blender bouwt de low-poly personages en sets (vaste kit in code plus de gegenereerde assets uit `/data/assets`) en rendert elke scène (remaster-stijl 540x960 met anti-aliasing en denoiser, 15 fps, CPU; `ART_STYLE=classic` = oude 360x640). Mond beweegt bij praten, luisteraar reageert (schrikken, facepalm, lachen), camera wisselt tussen two-shot en close-ups | `b2a/world.py`, `b2a/blender_render.py`, `b2a/visuals.py` |
 | 4 | **Montage** | FFmpeg knipt op de stem, legt het CRT-filter erover, brandt captions woord voor woord in (font Press Start 2P), mixt retro-geluidseffecten en muziek, en normaliseert het volume | `b2a/render.py`, `b2a/sfx.py`, `b2a/music.py` |
 
-**Story mode** (sinds 29-11-2026): een zin mag in meerdere camera-shots worden geknipt (`"shots"` per scène, knip op een woord), voor verhaal-Shorts met elke ~1,5 s een nieuw beeld; zie [verhaal-shorts.md](verhaal-shorts.md).
+**Story mode** (sinds 29-11-2026): afleveringen met format `story_arc` worden een heel verhaal (plot, verhaalbijbel, deel 1/2). Een zin mag in meerdere camera-shots worden geknipt (`"shots"` per scène, knip op een woord), voor verhaal-Shorts met elke ~1,5 s een nieuw beeld; zie [verhaal-shorts.md](verhaal-shorts.md).
 
 Een Short rendert in ~6-10 minuten op 4 cores. Kosten: alleen Claude en
 ElevenLabs. `meta.json` bewaart per Short de kosten per stap

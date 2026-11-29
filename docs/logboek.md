@@ -208,3 +208,10 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
 - Nog niet gebouwd (voorstel): verhaal-schrijver en regie met shots, kit-uitbreidingen
   (rijdende voertuigen, props vasthouden, borden met tekst, emotie-effecten,
   whip-pans), series met deel 1/2, A/B verhaal vs. idee. Wacht op Joran.
+- Joran: "Ja" → PR #22 gemerged (squash `22b7c64`). Daarna de **verhaal-schrijver**
+  gebouwd: format `story_arc` (verhaalregels voor de schrijver, plot-check voor de
+  testkijker, 1-3 shots per zin + verhaalbijbel in de regie-stap, deel 1/2 met
+  cliffhanger en `continues`), keuze "Story" bij een eigen onderwerp in het
+  dashboard/API/CLI, en twee verhaal-afleveringen in het Courage-plan (`n3-10`,
+  `n3-11`). Nog niet getest tegen de echte Claude API. Zie
+  [verhaal-shorts.md](verhaal-shorts.md).

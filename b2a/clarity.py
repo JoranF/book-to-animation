@@ -33,7 +33,7 @@ def _words(text: str) -> list[str]:
     return [w for w in re.findall(r"[A-Za-z][A-Za-z'\-]*", text)]
 
 
-def lint(script: dict[str, Any], book: dict[str, Any] | None = None) -> list[dict[str, Any]]:
+def lint(script: dict[str, Any], book: dict[str, Any] | None = None, story: bool = False) -> list[dict[str, Any]]:
     """Problems as {"line": n or None, "severity": "major"|"minor", "problem": text}."""
     from . import cast
     scenes = script.get("scenes") or []
@@ -68,12 +68,13 @@ def lint(script: dict[str, Any], book: dict[str, Any] | None = None) -> list[dic
                         "problem": f"starts with \"{words[0]}\" right after the other speaker: name the thing"})
         prev_speaker = speaker
     if book:
-        out += _style_problems(scenes, book, cast)
+        out += _style_problems(scenes, book, cast, story)
     return out
 
 
-def _style_problems(scenes: list[dict[str, Any]], book: dict[str, Any], cast) -> list[dict[str, Any]]:
-    style = cast.style(book)
+def _style_problems(scenes: list[dict[str, Any]], book: dict[str, Any], cast,
+                    story: bool = False) -> list[dict[str, Any]]:
+    style = "story_arc" if story else cast.style(book)
     count: dict[str, int] = {}
     for scene in scenes:
         count[scene.get("speaker") or "narrator"] = count.get(scene.get("speaker") or "narrator", 0) + 1
@@ -88,6 +89,9 @@ def _style_problems(scenes: list[dict[str, Any]], book: dict[str, Any], cast) ->
     elif style == "story":
         if narrator < total * 0.4 or not chars:
             problems.append("this book is a story: the narrator tells it and the main character has 2 to 4 lines")
+    elif style == "story_arc":         # a plot told by the narrator, whatever the book's style
+        if narrator < total * 0.5:
+            problems.append("this Short is a story: the narrator tells it; the cast speaks at most 4 lines")
     elif style == "solo":
         if narrator > 2 or not chars:
             problems.append("this book has one host who talks to the viewer: at most 2 narrator lines")
