@@ -1198,6 +1198,36 @@ def _place_prop(build, spec: dict[str, Any], spots) -> Updater | None:
     return build({**spec, "pos": pos})
 
 
+# Built-in props whose "pos" is [x, y, z] by design; the others are built from
+# [x, y] and get their height from "z" (Z_AWARE) or are lifted as a whole.
+POS3 = {"floating_head", "cloud", "sun", "window"}
+Z_AWARE = {"paper_tower", "lamp"}
+
+
+def _flat_pos(spec: dict[str, Any], generated: bool) -> tuple[dict[str, Any], float]:
+    """A stage may give any prop a pos [x, y, z] (stage.validate allows it, and
+    _ground_props puts props on the hill of hill_sunrise that way), but most
+    built-in props unpack two numbers. Returns the spec with a 2D pos and how
+    far to lift the prop."""
+    pos = spec.get("pos")
+    if generated or spec.get("type") in POS3 or not isinstance(pos, (list, tuple)) or len(pos) < 3:
+        return spec, 0.0
+    spec["pos"] = [pos[0], pos[1]]
+    if spec.get("type") in Z_AWARE:
+        spec["z"] = pos[2]
+        return spec, 0.0
+    return spec, float(pos[2] or 0.0)
+
+
+def _lifted(build, spec: dict[str, Any], lift: float) -> Updater | None:
+    before = set(bpy.data.objects)
+    updater = build(spec)
+    for obj in bpy.data.objects:
+        if obj not in before and obj.parent is None:
+            obj.location.z += lift
+    return updater
+
+
 # --- scene ----------------------------------------------------------------
 
 def build_scene(stage: dict[str, Any]) -> list[Updater]:
@@ -1224,7 +1254,10 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
     for spec in stage.get("props", []):
         own = recipe("prop", spec["type"])
         build = (lambda sp, own=own: library_prop(own, sp)) if own else PROPS[spec["type"]]
-        updater = _place_prop(build, dict(spec), spots)
+        spec, lift = _flat_pos(dict(spec), bool(own))
+        if lift:
+            build = (lambda sp, build=build, lift=lift: _lifted(build, sp, lift))
+        updater = _place_prop(build, spec, spots)
         if updater:
             updaters.append(updater)
     for index, spec in enumerate(actors):
