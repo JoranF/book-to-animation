@@ -200,13 +200,15 @@ def validate(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]:
         scene["narration"] = strip_tags(spoken)      # clean, for captions and timing
         if scene.get("speaker") not in speakers:
             scene["speaker"] = "narrator"
+        _validate_shots(scene, number)
         try:
             scene["stage"] = stage_mod.validate(scene.get("stage") or dict(stage_mod.DEFAULT))
         except ValueError as exc:
             raise ValueError(f"Scene {number} stage: {exc}") from exc
-        for actor in scene["stage"]["actors"]:      # the speaker's mouth moves
-            if actor["who"] == scene["speaker"]:
-                actor["talking"] = True
+        for stage in [scene["stage"]] + [shot["stage"] for shot in scene.get("shots", [])[1:]]:
+            for actor in stage["actors"]:           # the speaker's mouth moves
+                if actor["who"] == scene["speaker"]:
+                    actor["talking"] = True
     words = sum(len(s["narration"].split()) for s in scenes)
     if not 60 <= words <= 160:
         raise ValueError(f"Narration has {words} words, expected 60-160")
@@ -218,6 +220,36 @@ def validate(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]:
     if script.get("music_mood") not in music.MOODS:
         script.pop("music_mood", None)            # the editor picks one
     return script
+
+
+MAX_SHOTS = 5          # camera cuts inside one line (story mode)
+
+
+def _validate_shots(scene: dict[str, Any], number: int) -> None:
+    """Story mode: one line may be cut into several shots, each starting on a
+    word of the line ("at_word", counted from 0). The first shot is the scene's
+    own stage, so a scene without "shots" works exactly as before."""
+    shots = scene.get("shots")
+    if not shots:
+        scene.pop("shots", None)
+        return
+    if not isinstance(shots, list) or not 1 <= len(shots) <= MAX_SHOTS:
+        raise ValueError(f"Scene {number}: 'shots' must be a list of 1 to {MAX_SHOTS} shots")
+    count = len(scene["narration"].split())
+    last = -1
+    for k, shot in enumerate(shots, 1):
+        if not isinstance(shot, dict):
+            raise ValueError(f"Scene {number} shot {k} must be an object")
+        at = 0 if k == 1 else shot.get("at_word")
+        if not isinstance(at, int) or isinstance(at, bool) or not last < at < count:
+            raise ValueError(f"Scene {number} shot {k}: 'at_word' must be a word number after the "
+                             f"previous shot and below {count}")
+        shot["at_word"], last = at, at
+        try:
+            shot["stage"] = stage_mod.validate(shot.get("stage") or scene.get("stage") or dict(stage_mod.DEFAULT))
+        except ValueError as exc:
+            raise ValueError(f"Scene {number} shot {k} stage: {exc}") from exc
+    scene["stage"] = shots[0]["stage"]
 
 
 def validate_dialogue(script: dict[str, Any], book: dict[str, Any] | None = None) -> dict[str, Any]:
