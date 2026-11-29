@@ -65,6 +65,16 @@ def estimate_cost(script: dict[str, Any], tokens: dict[str, int] | None, voice_b
     return round(sum(cost_breakdown(script, llm_used, voice_backend, tokens, voice_model).values()), 2)
 
 
+def previous_part(book_slug: str, episode_id: str, shorts: list[dict[str, Any]] | None = None) -> str:
+    """The lines of the newest made Short of an earlier part of a story series,
+    so the next part can go on from there (empty when it was not made yet)."""
+    for meta in shorts if shorts is not None else list_shorts():
+        if meta.get("book") == book_slug and meta.get("episode") == episode_id:
+            script = _load(shorts_dir() / meta["id"] / "script.json") or {}
+            return " ".join(s.get("narration", "") for s in script.get("scenes") or [])
+    return ""
+
+
 def made_episodes(book_slug: str) -> set[str]:
     return {m["episode"] for m in list_shorts() if m.get("book") == book_slug and m.get("episode")}
 
@@ -73,7 +83,7 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
                script: dict[str, Any] | None = None,
                progress: Callable[[str], None] = print,
                episode_id: str | None = None, redo_of: str | None = None,
-               feedback: str = "") -> dict[str, Any]:
+               feedback: str = "", fmt: str | None = None) -> dict[str, Any]:
     """Make one Short: from an episode of the plan ("next" = first one not made
     yet), or from a free topic and idea. With redo_of + feedback: a new version
     of an earlier Short, its script rewritten with the owner's feedback."""
@@ -89,9 +99,11 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
     elif episode_id:
         episode = plan_mod.find_episode(book_slug, episode_id)
     elif topic:
-        episode = plan_mod.adhoc_episode(topic, idea, len(earlier))
+        episode = plan_mod.adhoc_episode(topic, idea, len(earlier), fmt)
     else:
         raise ValueError("Give an episode or a topic")
+    if episode.get("continues") and not episode.get("previously"):
+        episode = {**episode, "previously": previous_part(book_slug, episode["continues"], earlier)}
     state["episode"] = episode
     topic = episode["title"]
     short_id = short_id or new_id(f"{episode['id']}-{topic}" if episode["id"] else topic)

@@ -16,6 +16,7 @@ def main() -> None:
     make.add_argument("--episode", help="episode id from the plan, or 'next'")
     make.add_argument("--topic", default="", help="free topic instead of an episode")
     make.add_argument("--idea", default="")
+    make.add_argument("--format", default=None, help="format for a free topic, e.g. story_arc")
     make.add_argument("--script", type=Path, help="use this script.json instead of writing one")
     make.add_argument("--id", help="continue an earlier run")
     sub.add_parser("list", help="list finished Shorts")
@@ -45,7 +46,8 @@ def main() -> None:
         if not (args.episode or args.topic or args.id):
             parser.error("give --episode or --topic")
         meta = pipeline.make_short(args.book, args.topic, args.idea, args.id, script,
-                                   progress=lambda step: print(f"[b2a] {step}"), episode_id=args.episode)
+                                   progress=lambda step: print(f"[b2a] {step}"), episode_id=args.episode,
+                                   fmt=args.format)
         print(json.dumps(meta, indent=2))
     elif args.cmd == "assets":
         if args.action == "list":

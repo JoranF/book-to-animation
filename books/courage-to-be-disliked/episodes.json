@@ -206,6 +206,25 @@
      "hook": "Don't help to be thanked.",
      "angle": "The moment you give to get something back, you are bound to the other's reaction. Example: holding a door and feeling angry at the missing 'thanks'.",
      "format": "one_question"
+    },
+    {
+     "id": "n3-10",
+     "title": "The violinist nobody stopped for (part 1)",
+     "hook": "He played to an empty station for 300 mornings.",
+     "angle": "Story: a young street violinist plays the same piece every morning at a station where nobody stops; his sister begs him to quit and strangers laugh. He keeps playing as well as he can, because whether people stop is their task, not his. Part 1 ends at the low point: day 300, the case is still empty and he packs up for good.",
+     "format": "story_arc",
+     "part": 1,
+     "parts": 2
+    },
+    {
+     "id": "n3-11",
+     "title": "The violinist nobody stopped for (part 2)",
+     "hook": "On day 301, the violinist's empty case was the most watched clip online.",
+     "angle": "Story, part 2: a commuter had filmed him every morning without saying a word; the clip of 300 empty mornings goes around the world and the station fills up. He plays the piece exactly the same way. Payoff: the applause was never his task; playing well was.",
+     "format": "story_arc",
+     "part": 2,
+     "parts": 2,
+     "continues": "n3-10"
     }
    ]
   },

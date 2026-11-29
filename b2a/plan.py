@@ -18,7 +18,12 @@ FORMATS = {
     "dialogue": "Pure back-and-forth: one character arrives with a complaint and the other takes it apart in quick lines. No narrator after the hook.",
     "challenge": "Give the viewer one small thing to try today.",
     "reframe": "Take an everyday situation and show it from a surprising second angle.",
+    "story_arc": "Tell ONE real plot with a beginning, middle and end (a strange hook, stakes, a conflict, a low point, a twist, a payoff) that proves the idea without explaining it; many short shots.",
 }
+
+# Free topics take turns over these; a story_arc is only made when chosen
+# (it is longer and has many more shots).
+ROTATION = [f for f in FORMATS if f != "story_arc"]
 
 
 # The "dialogue" format in a book whose style has no second speaking character.
@@ -62,7 +67,9 @@ def next_episode(book_slug: str, made: set[str], scores: dict[str, float] | None
     """The next episode that has no Short yet, taking turns between chapters.
     Within the chapter whose turn it is, the episode that fits current trends best
     goes first (scores from trends.py); without scores it is plan order."""
-    todo = [ep for ep in episodes(book_slug) if ep["id"] not in made]
+    # a later part of a story series waits until the part before it is made
+    todo = [ep for ep in episodes(book_slug) if ep["id"] not in made
+            and (not ep.get("continues") or ep["continues"] in made)]
     if not todo:
         raise KeyError(f"Every episode of '{book_slug}' has been made")
     counts: dict[str, int] = {}
@@ -87,10 +94,11 @@ def next_book(books: list[str], shorts: list[dict[str, Any]], busy: list[str] | 
     return min(open_books, key=lambda b: (count[b], books.index(b)))
 
 
-def adhoc_episode(topic: str, idea: str, number: int) -> dict[str, Any]:
-    """A free topic typed by the owner, shaped like an episode."""
+def adhoc_episode(topic: str, idea: str, number: int, fmt: str | None = None) -> dict[str, Any]:
+    """A free topic typed by the owner, shaped like an episode. Without a chosen
+    format the formats take turns."""
     return {"id": None, "title": topic, "hook": "", "angle": idea, "chapter": None,
-            "format": list(FORMATS)[number % len(FORMATS)]}
+            "format": fmt if fmt in FORMATS else ROTATION[number % len(ROTATION)]}
 
 
 PLAN_SYSTEM = """You plan a YouTube Shorts series about one non-fiction book. \

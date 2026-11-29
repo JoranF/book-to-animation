@@ -82,6 +82,7 @@ class NewShort(BaseModel):
     episode: str = Field(default="", max_length=40)   # id from the plan, or "next"
     topic: str = Field(default="", max_length=200)   # free topic when no episode
     idea: str = Field(default="", max_length=1000)
+    format: str = Field(default="", max_length=20)    # own topic only: e.g. "story_arc"; empty = formats take turns
 
 
 def worker() -> None:
@@ -96,7 +97,8 @@ def worker() -> None:
             pipeline.make_short(job["book"], job["topic"], job["idea"], short_id,
                                 progress=lambda step, job=job: job.update(step=step),
                                 episode_id=job["episode"] or None,
-                                redo_of=job.get("redo_of"), feedback=job.get("feedback") or "")
+                                redo_of=job.get("redo_of"), feedback=job.get("feedback") or "",
+                                fmt=job.get("format") or None)
             job["status"] = "done"
             if job.get("redo_of"):
                 replaced(job["redo_of"], short_id)
@@ -180,6 +182,8 @@ def create_short(body: NewShort) -> dict[str, Any]:
         data.update(episode=episode["id"], topic=episode["title"])
     elif len(body.topic.strip()) < 3:
         raise HTTPException(422, "Give an episode or a topic")
+    if body.format and body.format not in plan_mod.FORMATS:
+        raise HTTPException(422, f"Unknown format; choose from {sorted(plan_mod.FORMATS)}")
     short_id = pipeline.new_id(f"{data['episode']}-{data['topic']}" if data["episode"] else data["topic"])
     jobs[short_id] = {"id": short_id, "status": "queued", "step": "queued", **data}
     save_jobs()
@@ -550,7 +554,8 @@ video{width:100%;border-radius:8px;background:#000}small{color:#aaa}.job{padding
 <form onsubmit="go(event)"><select name=book>__BOOKS__</select>
 <select name=episode id=episode onchange="pick()"></select><div id=angle class=job hidden></div>
 <div id=own hidden><input name=topic placeholder="Your own topic">
-<textarea name=idea placeholder="Optional idea or angle"></textarea></div><button>Make Short</button></form>
+<textarea name=idea placeholder="Optional idea or angle"></textarea>
+<select name=format><option value="">Format: any (they take turns)</option><option value=story_arc>Story: a whole plot, many shots (~50 s)</option></select></div><button>Make Short</button></form>
 <details id=models><summary>Models per step (Claude and voice)</summary><form onsubmit="saveModels(event)"><div id=modelrows></div>
 <div class=job><b>Voice (ElevenLabs)</b> <small>Speaks every line. v4 is the newest and acts out the [tags]; if ElevenLabs refuses the chosen model, the Short falls back to <span id=voicefb></span>.</small>
 <select name=voice id=voicemodel></select> <small id=voiceuse></small></div>
