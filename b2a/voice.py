@@ -106,6 +106,38 @@ def scene_times(script: dict[str, Any], words: list[Word], total: float) -> list
     return [(s, (starts[i + 1] if i + 1 < len(starts) else total)) for i, s in enumerate(starts)]
 
 
+def expand_shots(script: dict[str, Any], words: list[Word],
+                 times: list[tuple[float, float]]) -> tuple[dict[str, Any], list[tuple[float, float]]]:
+    """Story mode: turn every scene with "shots" into one scene per shot, cut
+    on the shot's first word, so the renderer sees one clip per camera cut.
+    Scenes without shots stay as they are."""
+    if not any(s.get("shots") for s in script["scenes"]):
+        return script, times
+    counts = [len(s["narration"].split()) for s in script["scenes"]]
+    scale = len(words) / max(sum(counts), 1)
+    out_scenes: list[dict[str, Any]] = []
+    out_times: list[tuple[float, float]] = []
+    first = 0
+    for scene, count, (start, end) in zip(script["scenes"], counts, times):
+        shots = scene.get("shots") or [{"at_word": 0, "stage": scene.get("stage")}]
+        tokens = scene["narration"].split()
+        starts = [start]
+        for shot in shots[1:]:
+            pos = min(int(round((first + shot["at_word"]) * scale)), len(words) - 1)
+            starts.append(min(max(words[pos]["start"] - 0.08, starts[-1] + 0.4), end - 0.4))
+        for k, shot in enumerate(shots):
+            stop = shots[k + 1]["at_word"] if k + 1 < len(shots) else len(tokens)
+            part = {key: v for key, v in scene.items() if key != "shots"}
+            part.update(stage=shot["stage"], narration=" ".join(tokens[shot["at_word"]:stop]) or scene["narration"],
+                        line_start=k == 0)
+            if shot.get("sfx"):
+                part["sfx"] = shot["sfx"]
+            out_scenes.append(part)
+            out_times.append((starts[k], starts[k + 1] if k + 1 < len(starts) else end))
+        first += count
+    return {**script, "scenes": out_scenes}, out_times
+
+
 # --- piper (free, local) ------------------------------------------------------
 
 def piper_model() -> Path:

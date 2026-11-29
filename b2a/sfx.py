@@ -423,7 +423,7 @@ def cues(script: dict[str, Any], times: list[tuple[float, float]]) -> list[dict[
             here.append({"at": 0.0, "kind": "sting"})
         elif i == len(scenes) - 1:
             here.append({"at": start, "kind": "chime"})
-        else:
+        elif scene.get("line_start", True):     # a cut inside a line (story mode) gets no whoosh
             here.append({"at": max(start - 0.12, 0.0), "kind": "whoosh"})
         speaker = scene.get("speaker")
         length = end - start

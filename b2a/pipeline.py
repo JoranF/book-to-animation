@@ -127,6 +127,9 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
     _save(job / "state.json", state)
     total = render.duration(voice) + config.TAIL_SECONDS
     times = voice_mod.scene_times(script, words, total)
+    # story mode: lines cut into several shots become one scene per shot
+    line_times = times
+    shot_script, times = voice_mod.expand_shots(script, words, times)
 
     progress("visuals")
     if not state.get("art_style"):             # A/B test of the art style (abtest.py)
@@ -135,7 +138,8 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         _save(job / "state.json", state)
     art_style = state["art_style"]
     before_steps = llm.snapshot()
-    scenes = visuals.make_visuals(script, times, job, words, art_style=art_style)
+    scenes = visuals.make_visuals(shot_script, times, job, words, art_style=art_style)
+    script["assets_used"] = shot_script.get("assets_used")
     rebuilt = llm.since(before_steps)          # assets marked for rebuild were made again
     if rebuilt:
         merged = json.loads(json.dumps(state.get("llm") or {}))
@@ -147,7 +151,7 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         state["llm"] = merged
         _save(job / "state.json", state)
     music, music_info = visuals.make_music(job, total, short_id, script.get("music_mood"))
-    effects, sfx_used = sfx.make_track(script, times, total, job / "sfx.wav", short_id, words)
+    effects, sfx_used = sfx.make_track(shot_script, times, total, job / "sfx.wav", short_id, words)
 
     progress("render")
     video = render.render(scenes, times, voice, words, music, job / "work", job / "short.mp4",
@@ -171,10 +175,13 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         "language": "en",
         "duration_seconds": round(total, 1),
         # where each scene starts and ends (s), so drop-off points can be traced back to a scene
-        "scene_times": [[round(a, 2), round(b, 2)] for a, b in times],
+        "scene_times": [[round(a, 2), round(b, 2)] for a, b in line_times],
+        # story mode: every camera cut (a line can have several shots)
+        "shot_times": [[round(a, 2), round(b, 2)] for a, b in times],
         "word_count": len(voice_mod.narration_text(script).split()),
         "scene_count": len(scenes),
-        "sets": [s.get("stage", {}).get("set") for s in script["scenes"]],
+        "sets": [s.get("stage", {}).get("set") for s in shot_script["scenes"]],
+        "shot_count": len(shot_script["scenes"]),
         # the asset library: what was made new for this Short, and every
         # generated asset it used with its version (see b2a/assets.py)
         "assets_made": script.get("assets_made") or [],

@@ -190,3 +190,21 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   kost de stem binnen 121k credits/maand niets extra. Scriptschrijver mag nu
   `[jumping in]` gebruiken als iemand de ander onderbreekt. PR 16 (gelijk volume,
   geen schreeuwtags) blijft staan. Voor/na-fragment in ElevenLabs (flow) gemaakt.
+
+## 29-11-2026: verhaal-Shorts (story mode)
+
+- Joran deelde een referentievideo (3D-animatie die in ~40 s een heel verhaal
+  vertelt, ~30 shots, cliffhanger naar deel 2) met de vraag "kunnen wij dat ook?".
+  Geanalyseerd: zie [verhaal-shorts.md](verhaal-shorts.md).
+- Gebouwd: **meerdere shots per zin** (`"shots"` per scène, knip op een woord,
+  max 5 per zin). Stem blijft per zin, alleen het beeld knipt vaker; whoosh alleen
+  bij een nieuwe zin. `meta.json` krijgt `shot_times` en `shot_count`;
+  `scene_times` blijft per zin voor de feedback-loop. Tests in
+  `tests/test_story_shots.py`.
+- Proof of concept "The Yellow House" (Enchiridion), 15 zinnen, 29 shots, ~50 s,
+  4 met de hand ontworpen assets (`examples/story-yellow-house/`). Gerenderd in
+  de sandbox (4 cores, gratis Piper-stem): classic ~8 min, remaster ~9,5 min
+  voor ~50 s. Video: projectmap `shorts/yellow-house-story-poc-v1.mp4`.
+- Nog niet gebouwd (voorstel): verhaal-schrijver en regie met shots, kit-uitbreidingen
+  (rijdende voertuigen, props vasthouden, borden met tekst, emotie-effecten,
+  whip-pans), series met deel 1/2, A/B verhaal vs. idee. Wacht op Joran.
