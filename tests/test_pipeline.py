@@ -152,6 +152,19 @@ def test_blender_draws_every_example_scene(tmp_path: Path):
         assert (tmp_path / str(i) / "f_0020.png").stat().st_size > 2000
 
 
+def test_every_prop_takes_a_pos_with_a_height():
+    """29-11-2026: a paper_tower on hill_sunrise got pos [x, y, 0.97] and Blender
+    stopped ("too many values to unpack"). Every prop must build from [x, y, z]."""
+    pytest.importorskip("bpy")
+    from b2a import stage, world
+
+    props = [{"type": t, "pos": [0.5 * i - 5, 2.0, 0.97]} for i, t in enumerate(stage.PROPS)
+             if t != "path"]
+    built = stage.validate({"set": "hill_sunrise", "props": props,
+                            "actors": [{"who": "youth", "pos": [0, 1.2, 0.97]}], "camera": {"move": "static"}})
+    world.build_scene(built)
+
+
 def test_make_short_with_fakes(tmp_path: Path, monkeypatch):
     """Whole pipeline with Claude, ElevenLabs and Blender replaced by placeholders."""
     from b2a import visuals

@@ -104,3 +104,18 @@ lucht) en props die midden in de lucht hingen (een telefoon "in de hand"). `cube
 meer in de kit (oude scripts: wordt weggelaten) en props boven bureauhoogte worden op het
 bureau of de grond gezet (`b2a/stage.py`, `_ground_props`).
 
+
+## "Blender failed on scene_XX.mp4 ... too many values to unpack"
+
+- Oorzaak (29-11-2026, Enchiridion `enc1-01`, scene 9): op de set
+  `hill_sunrise` krijgen props een hoogte mee (`pos` [x, y, 0.97], zodat ze op
+  de heuvel staan). De meeste ingebouwde props (paper_tower, falling_paper, desk...)
+  lazen alleen [x, y] en Blender stopte.
+- Fix: `world._flat_pos` maakt van elke `pos` met hoogte een [x, y] en tilt de
+  prop zelf op die hoogte (paper_tower en lamp krijgen `z`). Test:
+  `test_every_prop_takes_a_pos_with_a_height`.
+- Opnieuw proberen: de Short opnieuw starten (of met dezelfde id hervatten);
+  de al gerenderde scènes worden hergebruikt.
+- Zelf uitzoeken: in de mislukte Short-map staat `scene_XX.job.json`; lokaal
+  `python -m b2a.blender_render scene_XX.job.json` (met `"frame": 0` en een
+  eigen `"out"`) geeft de volledige fout.

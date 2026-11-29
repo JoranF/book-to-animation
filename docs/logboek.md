@@ -215,3 +215,8 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   dashboard/API/CLI, en twee verhaal-afleveringen in het Courage-plan (`n3-10`,
   `n3-11`). Nog niet getest tegen de echte Claude API. Zie
   [verhaal-shorts.md](verhaal-shorts.md).
+- Joran: "ja" → PR #23 (verhaal-schrijver) gemerged. Daarnaast een renderfout
+  gemeld: "Blender failed on scene_09.mp4" (Short `enc1-01` van 29-11 00:32,
+  daarna opnieuw gemaakt). Oorzaak: props met een hoogte in `pos` op
+  `hill_sunrise`; zie [problemen-oplossen.md](problemen-oplossen.md). Gefixt in
+  `b2a/world.py` met regressietest.
