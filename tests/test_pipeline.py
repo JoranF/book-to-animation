@@ -196,7 +196,7 @@ def test_make_short_with_fakes(tmp_path: Path, monkeypatch):
     meta = pipeline.make_short("courage-to-be-disliked", episode_id="next", progress=lambda s: None)
     job = tmp_path / "shorts" / meta["id"]
     assert (job / "short.mp4").exists() and (job / "thumb.jpg").exists()
-    assert meta["episode"] == "n1-01" and meta["format"] == "myth_buster" and meta["chapter"]
+    assert meta["episode"] == "n1-01" and meta["format"] == "myth_buster" and meta["chapter"] and meta["part"] is None
     assert meta["hook"] == SHORT_SCRIPT["hook"] and meta["voice"].startswith("elevenlabs")
     assert meta["scene_count"] == len(SHORT_SCRIPT["scenes"]) == calls.count("blender")
     assert meta["script_tokens"] == {"input_tokens": 3000, "output_tokens": 5000}

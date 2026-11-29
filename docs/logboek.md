@@ -220,3 +220,7 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   daarna opnieuw gemaakt). Oorzaak: props met een hoogte in `pos` op
   `hill_sunrise`; zie [problemen-oplossen.md](problemen-oplossen.md). Gefixt in
   `b2a/world.py` met regressietest.
+- Joran: "ook op clipper studio moet dat te zien zijn" → verhaal-Shorts ook in
+  de Clipper Studio (stream-clipper, Book Shorts): Story kiezen bij eigen
+  onderwerp, `[Story]`-afleveringen, deel 2 wacht op deel 1, "Story · part 1 of 2"
+  op de kaart. De book-app zet `part`/`parts` in `meta.json`.

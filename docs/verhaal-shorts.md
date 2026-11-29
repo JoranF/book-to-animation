@@ -71,6 +71,11 @@ Een aflevering met `"format": "story_arc"` wordt een verhaal-Short:
   `--format story_arc`. Vrije onderwerpen worden nooit vanzelf een verhaal.
   In het Courage-plan staan twee verhaal-afleveringen: `n3-10` en `n3-11`
   ("The violinist nobody stopped for", deel 1 en 2).
+- **In de Clipper Studio** (stream-clipper, tab Book Shorts, clipper.joranit.com):
+  verhaal-afleveringen staan in de lijst als `[Story 1/2]`, deel 2 is grijs tot
+  deel 1 gemaakt is, en bij "Own topic" kies je "Story". Op de kaart van een
+  Short staat "Story · part 1 of 2 · 29 shots". De book-app zet daarvoor `part`
+  en `parts` in `meta.json`.
 - **Nog niet getest tegen de echte Claude API** (alleen met nep-antwoorden in
   `tests/test_story_writer.py`): kijk de eerste echte verhaal-Short na (shots
   per zin, bijbel, kosten van de regie-stap).

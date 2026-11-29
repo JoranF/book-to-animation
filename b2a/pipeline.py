@@ -177,6 +177,9 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         "episode": episode["id"],
         "chapter": episode.get("chapter"),
         "format": episode.get("format"),
+        # story series: which part this is (the Studio shows "Story · part 1 of 2")
+        "part": episode.get("part"),
+        "parts": episode.get("parts"),
         "topic": topic,
         "idea": idea or episode.get("angle") or "",
         "title": script["title"],
