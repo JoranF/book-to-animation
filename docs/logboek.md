@@ -264,3 +264,9 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   JSON af was. `b2a/llm.py` vraagt nu bij een afgebroken antwoord opnieuw met
   het dubbele budget (16k → 32k → 64k, `MAX_TOKENS_CAP`) en faalt pas daarna.
   Geldt voor elke stap (script, check, staging, assets, long form).
+
+- Eerste deploy van de overlay (30-11, 15:19): het image bouwde goed (Node,
+  Chrome-bibliotheken en Remotion-browser erin), maar de nieuwe container werd
+  na 3 mislukte healthchecks in ~95 s gestopt, terwijl de server nog bezig was
+  (preview-renders + image export). De oude versie bleef draaien. Fix: de
+  healthcheck krijgt `--start-period=180s --retries=5`.
