@@ -285,3 +285,12 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
 - Test: The Yellow House (zelfde script als de remaster-PoC), ~16,5 min render op 4
   cores (~1,7x remaster). Bestanden in `/mnt/project-files/assets/flat2d-stijl/`.
 - Details: [stijl-flat2d.md](stijl-flat2d.md).
+
+## 30-11-2026: rijkere decors, concept-afbeeldingen en minder herhaling
+
+- Joran vond de achtergronden te simpel en zag te vaak dezelfde modellen. Nu: concept
+  eerst (beeldmodel via `CONCEPT_PROVIDER`, OpenAI of Gemini, uit zonder sleutel), dan
+  bouwt Claude dat na als set; sets mogen veel groter; 10 nieuwe kit-props; huizen, bomen,
+  props en grijze figuranten zijn per exemplaar anders; drukgebruikte sets krijgen een
+  hint om een andere plek te kiezen. Gedeelde meshes maken het bouwen van een scène ~20x
+  sneller. Details in [stijl-flat2d.md](stijl-flat2d.md).

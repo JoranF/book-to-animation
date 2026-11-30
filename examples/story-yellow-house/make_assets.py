@@ -9,28 +9,79 @@ def P(shape, color, size, at, rot=(0, 0, 0), **kw):
     return {"shape": shape, "color": color, "size": list(size), "at": list(at), "rot": list(rot), **kw}
 
 def street(snow):
-    wall, roof = ("#9aa3ad", "#eef3f8") if snow else ("#9ba1a8", "#5d636b")
-    props = []
-    for x in (-8.2, -4.6, 3.6, 7.2, 10.8):
-        props.append({"type": "house", "pos": [x, 7.8], "color": wall, "roof": roof})
-    parts = [
-        P("box", "#c9ced4" if not snow else "#f4f7fa", (40, 3.2, 0.12), (0, 4.6, 0.06)),   # pavement
-        P("box", "#7f868e" if not snow else "#dfe6ee", (40, 0.25, 0.22), (0, 3.0, 0.11)),  # kerb
-        P("tube", "#4a4f57", (0.12, 0.12, 3.2), (-2.2, 3.4, 1.6), sides=6),               # lamp post
-        P("ball", "#ffe8a3", (0.42, 0.42, 0.42), (-2.2, 3.4, 3.3), glow=2.5 if snow else 0.6),
-        P("tube", "#4a4f57", (0.12, 0.12, 3.2), (6.0, 3.4, 1.6), sides=6),
-        P("ball", "#ffe8a3", (0.42, 0.42, 0.42), (6.0, 3.4, 3.3), glow=2.5 if snow else 0.6),
+    """Rebuilt after the concept paintings (2026-11-30, concepts in
+    /mnt/project-files/assets/flat2d-stijl/concepts/): a real street in layers
+    - kerb and road in front, cobbled pavement where the actors stand, picket
+    fences and hedges with front gardens, a row of different houses, a second
+    row further back, trees between them, hills and mountains on the horizon."""
+    greys = ["#9ba1a8", "#8f9aa6", "#a7aab0", "#8c97a3", "#b0b4b8", "#949ca6", "#a2a5a0"]
+    roofs = ["#5d636b", "#4f5862", "#6b6f75", "#56606e"]
+    if snow:
+        roofs = ["#eef3f8"] * 4
+    S = {"snow": True} if snow else {}
+    props, parts = [], []
+    # row 1 (behind the stage houses the script places at y 4.2) and row 2 further back
+    for i, x in enumerate((-12.5, -8.2, -4.6, 3.6, 7.2, 10.8, 14.4)):
+        props.append({"type": "house", "pos": [x, 7.8], "color": greys[i % 7], "roof": roofs[i % 4]})
+    for i, x in enumerate((-14, -9.5, -5, -0.5, 4, 8.5, 13)):
+        props.append({"type": "house", "pos": [x, 15.5], "color": greys[(i + 3) % 7], "roof": roofs[(i + 1) % 4],
+                      "floors": 1 + i % 2})
+    # fences and hedges along the front gardens, with gaps for gates
+    for x, length in ((-9.0, 3.2), (-5.0, 2.6), (6.0, 2.8), (10.0, 3.0)):
+        props.append({"type": "fence", "pos": [x, 2.6], "length": length, **S})
+    for x, length in ((-11.6, 2.0), (-7.0, 1.2), (-2.8, 1.6), (4.2, 1.8), (8.1, 1.2)):
+        props.append({"type": "hedge", "pos": [x, 2.75], "length": length, **S})
+    # front gardens: bushes, flower pots, mailboxes at the gates
+    for x, y in ((-10.5, 3.3), (-6.2, 3.4), (-1.6, 3.3), (2.9, 3.2), (5.4, 3.3), (9.2, 3.4), (12.2, 3.2)):
+        props.append({"type": "bush", "pos": [x, y], **S})
+    for x in (-7.8, 3.6, 8.6):
+        props.append({"type": "mailbox", "pos": [x, 2.25], **S})
+    if not snow:
+        for x in (-3.6, 4.0, 9.6):
+            props.append({"type": "flower_pot", "pos": [x, 2.3]})
+        props.append({"type": "bicycle", "pos": [5.0, 2.3]})
+        props.append({"type": "bench", "pos": [-5.6, 2.05]})
+    # trees between and behind the houses
+    trees = ((-6.4, 5.8), (1.8, 6.2), (5.4, 5.9), (12.6, 6.0), (-10.4, 11.5), (-2.4, 11.8), (6.4, 12.0), (11.0, 11.4))
+    for i, (x, y) in enumerate(trees):
+        kind = "pine" if snow and i % 2 == 0 else None
+        props.append({"type": "tree", "pos": [x, y], **({"kind": kind} if kind else {}), **S})
+    # street lamps on the pavement edge, out of the actors' way
+    for x in (-4.2, 4.6, 12.0, -11.0):
+        props.append({"type": "street_lamp", "pos": [x, -1.25], "glow": 2.6 if snow else 0.5})
+    # parked car on the road, one in a driveway
+    props.append({"type": "car", "pos": [-7.5, -2.9], **S})
+    props.append({"type": "car", "pos": [11.5, 3.6], "turn": 90, **S})
+    # horizon
+    props.append({"type": "hill", "pos": [-10, 30], "w": 26, "h": 5, "color": "#e8eef4" if snow else "#7fb069"})
+    props.append({"type": "hill", "pos": [12, 34], "w": 30, "h": 6.5, "color": "#dbe4ee" if snow else "#6a9f58"})
+    props.append({"type": "mountains", "pos": [0, 52], "color": "#9fb0c8" if snow else "#8fb3c9"})
+    if not snow:
+        for pos in ([-7, 26, 11], [6, 30, 13], [14, 28, 10]):
+            props.append({"type": "cloud", "pos": pos})
+    # ground layers: road, kerb, cobbled pavement, garden strip
+    pave, pave2 = ("#f2f5f8", "#e4eaf0") if snow else ("#c9c2b4", "#b9b1a2")
+    parts += [
+        P("box", "#e9eef3" if snow else "#55595f", (40, 8, 0.04), (0, -5.8, 0.02)),            # road
+        P("box", "#ffffff" if snow else "#e8e2d2", (40, 0.12, 0.03), (0, -4.2, 0.05)),          # road line
+        P("box", "#dfe6ee" if snow else "#9a958b", (40, 0.3, 0.2), (0, -1.75, 0.1)),           # kerb
+        P("box", pave, (40, 4.2, 0.08), (0, 0.35, 0.04)),                                       # pavement
     ]
-    if snow:   # snow banks, a buried car, big flakes hanging in the air
-        for x, w in ((-6, 3.2), (-1.5, 2.2), (5, 3.6), (9, 2.4)):
-            parts.append(P("ball", "#ffffff", (w, 1.4, 0.9), (x, 3.6, 0.2)))
-        parts.append(P("ball", "#f7fbff", (2.6, 1.4, 1.2), (8.6, 5.2, 0.5)))
-        for i in range(26):
-            x = -9 + (i * 7.3) % 18; y = 2 + (i * 3.1) % 9; z = 0.6 + (i * 1.7) % 4.4
-            parts.append(P("ball", "#ffffff", (0.09, 0.09, 0.09), (x, y, z), glow=0.4))
-    return {"sky": "#c4ced9" if snow else "#a9c4d8",
-            "light": {"angle": [58, 0, 30], "color": "#dfe8ff" if snow else "#fff3dc", "power": 1.5 if snow else 2.2},
-            "ground": {"color": "#f2f5f8" if snow else "#8d939a", "checker": "#e6ebf0" if snow else "#858b92"},
+    for i in range(6):    # faint paving seams
+        parts.append(P("box", pave2, (40, 0.03, 0.082), (0, -1.2 + i * 0.6, 0.042)))
+    parts.append(P("box", "#f4f7fa" if snow else "#7fae5a", (40, 30, 0.03), (0, 17.5, 0.015)))  # gardens
+    if snow:   # snow banks along the kerb, footprints, flakes
+        for x, w in ((-9, 3.2), (-5.5, 2.2), (6, 3.6), (10, 2.4), (14, 3.0)):
+            parts.append(P("ball", "#ffffff", (w, 1.2, 0.8), (x, -2.1, 0.2)))
+        for i in range(10):
+            parts.append(P("ball", "#d6e0ea", (0.18, 0.28, 0.03), (-0.6 + (i % 2) * 0.35, -0.9 + i * 0.32, 0.09)))
+        for i in range(30):
+            x = -9 + (i * 7.3) % 18; y = 1 + (i * 3.1) % 10; z = 0.6 + (i * 1.7) % 4.6
+            parts.append(P("ball", "#ffffff", (0.08, 0.08, 0.08), (x, y, z), glow=0.5))
+    return {"sky": "#3d5a8a" if snow else "#7fb2e5",
+            "light": {"angle": [62, 0, -35] if snow else [55, 0, 40],
+                      "color": "#ffd9a8" if snow else "#fff1d6", "power": 1.4 if snow else 2.6},
+            "ground": {"color": "#f2f5f8" if snow else "#7fae5a", "scatter": False},
             "parts": parts, "props": props}
 
 ambulance = {"parts": [
@@ -71,8 +122,8 @@ def put(kind, name, desc, tags, recipe):
          "rebuild": False, "rebuild_note": "", "used": 0, "used_in": [], "history": []}
     assets.save(a)
 
-put("set", "grey_street", "a quiet street of identical grey houses", ["street", "grey", "houses"], street(False))
-put("set", "snow_street", "the same grey street buried in a blizzard", ["street", "snow", "blizzard", "winter"], street(True))
+put("set", "grey_street", "a quiet suburban street of grey houses with fences, hedges and front gardens", ["street", "grey", "houses"], street(False))
+put("set", "snow_street", "the same street buried in snow at blue hour, lamps and windows glowing", ["street", "snow", "blizzard", "winter"], street(True))
 put("prop", "ambulance", "a white ambulance with a red stripe and flashing lights", ["ambulance", "van", "car"], ambulance)
 put("prop", "paint_bucket", "a tin of bright yellow paint", ["paint", "bucket", "tin"], bucket)
 put("character", "hollis", "Mr. Hollis, a grumpy older neighbour in a grey cardigan", ["neighbour", "old", "man"], hollis)

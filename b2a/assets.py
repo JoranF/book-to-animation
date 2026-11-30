@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import config, llm, meshgen
+from . import concept, config, llm, meshgen
 
 KINDS = ("prop", "set", "character")
 SHAPES = ("box", "tube", "ball", "head", "ring", "plane")
@@ -39,6 +39,9 @@ HAIR_STYLES = ("spikes", "flat", "bun", "bald")
 MOODS = ("happy", "calm", "worried", "sad", "angry", "tired", "smirk", "plain")
 LOCKED = {"youth", "philosopher"}      # the recurring characters never change
 MAX_PARTS = 64
+MAX_SET_PARTS = 120     # sets: real scenery needs more pieces
+MAX_SET_PROPS = 60      # kit props are cheap code (fences, hedges, lamps...)
+SET_REUSE_LIMIT = int(os.environ.get("SET_REUSE_LIMIT", "3"))   # after this many Shorts a set says "pick another"
 _lock = threading.RLock()
 
 # What the built-in kit holds, with tags so a request like "phone booth" or
@@ -73,6 +76,11 @@ BUILTIN: dict[str, dict[str, dict[str, Any]]] = {
         "sun": {"tags": ["sun", "sky"]}, "hill": {"tags": ["hill"]}, "island": {"tags": ["island"]},
         "bed": {"tags": ["bed", "sleep"]}, "window": {"tags": ["window"]}, "rug": {"tags": ["rug", "carpet"]},
         "chair": {"tags": ["chair", "seat", "armchair"]},
+        "fence": {"tags": ["fence", "picket", "garden"]}, "hedge": {"tags": ["hedge", "garden", "green"]},
+        "bush": {"tags": ["bush", "shrub", "plant", "garden"]}, "mailbox": {"tags": ["mailbox", "post", "letter"]},
+        "bench": {"tags": ["bench", "seat", "park"]}, "street_lamp": {"tags": ["lamp", "streetlight", "street", "light"]},
+        "car": {"tags": ["car", "vehicle", "auto"]}, "bicycle": {"tags": ["bike", "bicycle", "cycle"]},
+        "flower_pot": {"tags": ["flowers", "pot", "plant"]}, "mountains": {"tags": ["mountains", "horizon", "range"]},
     },
 }
 
@@ -266,8 +274,9 @@ def _num(value: Any, what: str, low: float, high: float, default: float) -> floa
 
 
 def _parts(parts: Any, reach: float) -> list[dict[str, Any]]:
-    if not isinstance(parts, list) or not 1 <= len(parts) <= MAX_PARTS:
-        raise ValueError(f"'parts' must be a list of 1 to {MAX_PARTS} parts")
+    limit = MAX_SET_PARTS if reach > 6 else MAX_PARTS
+    if not isinstance(parts, list) or not 1 <= len(parts) <= limit:
+        raise ValueError(f"'parts' must be a list of 1 to {limit} parts")
     out = []
     for i, part in enumerate(parts, 1):
         if not isinstance(part, dict):
@@ -320,11 +329,13 @@ def check_recipe(kind: str, recipe: Any) -> dict[str, Any]:
             out["ground"] = {"color": _hex(ground.get("color"), "ground.color")}
             if ground.get("checker"):
                 out["ground"]["checker"] = _hex(ground["checker"], "ground.checker")
+            if ground.get("scatter") is False:     # the set dresses its own ground
+                out["ground"]["scatter"] = False
         out["parts"] = _parts(recipe.get("parts") or [{"shape": "box", "color": out["sky"], "size": [0.01, 0.01, 0.01],
                                                        "at": [0, 30, 0]}], 40.0)
         props = recipe.get("props") or []
-        if not isinstance(props, list) or len(props) > 24:
-            raise ValueError("'props' must be a list of at most 24 props")
+        if not isinstance(props, list) or len(props) > MAX_SET_PROPS:
+            raise ValueError(f"'props' must be a list of at most {MAX_SET_PROPS} props")
         allowed = set(BUILTIN["prop"]) | {a["name"] for a in generated("prop") if a.get("recipe")}
         for spec in props:
             if not isinstance(spec, dict) or spec.get("type") not in allowed:
@@ -401,15 +412,22 @@ leave it "none" for still objects.""",
     "set": """RECIPE for a SET (a background where a scene happens): \
 {"sky": "#rrggbb", "light": {"angle": [x, y, z] degrees, "color": "#rrggbb", \
 "power": 0.2-4}, "room": {"floor": "#..", "floor2": "#..", "wall": "#.."} \
-for indoor places OR "ground": {"color": "#..", "checker": "#.."} for \
-outdoor places, "parts": [PART...], "props": [{"type": PROP, "pos": [x, y], \
+for indoor places OR "ground": {"color": "#..", "checker": "#..", \
+"scatter": false (optional: no random grass tufts, when your parts pave the \
+ground)} for outdoor places, "parts": [PART...], "props": [{"type": PROP, "pos": [x, y], \
 "turn": degrees, "scale": 0.5-2 (library props)...}]}
 Actors stand around x -1.5..1.5, y 0..1.5 looking at the camera, which is \
 in front (negative y). Keep that area free. A room is 7 wide with its back \
 wall at y 4.5: put furniture against the walls (y 3..4.3, or x beyond +-2). \
 Outdoors, put scenery from y 4 to y 30. Parts use world coordinates. \
-Dress the place richly with props (up to 24): they are detailed models, \
-your parts are for walls, floors and big simple shapes. \
+Build REAL scenery, not an empty floor with a few blocks: layers from front \
+to back (kerb, pavement, fences and hedges, front gardens, buildings, a \
+second row further back, trees, far hills or mountains, clouds), every \
+building and tree a little different. Dress the place richly with props (up \
+to 60): fences, hedges, bushes, lamps, benches, cars, flower pots... Every \
+copy of a kit prop is built a little differently, so repeat them freely; vary \
+"color", "kind", "floors", "roof_style". Your parts (up to 120) are for \
+roads, pavements, walls, floors and big simple shapes. \
 Built-in props you may place: %s.""" % ", ".join(sorted(BUILTIN["prop"])),
     "character": """RECIPE for a CHARACTER (a body built like the other \
 characters, so they all move the same): {"scale": 0.6-1.2 (1.0 is 1.6 m \
@@ -445,8 +463,14 @@ def design(kind: str, name: str, description: str, note: str = "",
         made = [f'{a["name"]} ({a.get("description", "")})' for a in generated("prop") if a.get("recipe")]
         if made:
             system += "\nLibrary props you may also place by name: " + "; ".join(made[:60])
-    result, _ = _ask_json(system, [{"role": "user", "content": ask}], check,
-                          model=config.ASSET_MODEL, effort=config.ASSET_EFFORT, step="assets", max_tokens=12000)
+    content: Any = ask
+    image = concept.make(kind, name, description or name.replace("_", " ")) if not old or note else None
+    if image:      # paint first, then rebuild the painting (CONCEPT_PROVIDER, see concept.py)
+        content = [concept.image_block(image), {"type": "text", "text": ask + "\n" + concept.COPY_RULES}]
+    result, _ = _ask_json(system, [{"role": "user", "content": content}], check,
+                          model=config.ASSET_MODEL, effort=config.ASSET_EFFORT, step="assets", max_tokens=16000)
+    if image:
+        result["concept"] = str(image)
     return result
 
 
@@ -532,6 +556,8 @@ def create(kind: str, name: str, description: str = "", tags: list[str] | None =
              "tags": sorted(set(made["tags"]) | {slug(t) for t in tags or [] if slug(t)}), "aliases": [],
              "recipe": recipe, "version": 1, "created": _now(), "updated": _now(),
              "created_for": short_id, "rebuild": False, "rebuild_note": "", "used": 0, "used_in": [], "history": []}
+    if made.get("concept"):
+        asset["concept"] = made["concept"]
     with _lock:
         save(asset)
     make_preview(asset)
@@ -732,7 +758,13 @@ def library_guide(limit: int = 60) -> str:
     if not made:
         return "LIBRARY (made earlier, reuse them): none yet."
     made.sort(key=lambda a: -int(a.get("used", 0)))
-    lines = [f'- {a["kind"]} "{a["name"]}": {a.get("description", "")}' for a in made[:limit]]
+
+    def note(a: dict[str, Any]) -> str:
+        shorts = len(a.get("used_in") or [])
+        if a["kind"] == "set" and shorts >= SET_REUSE_LIMIT:   # do not show the same place every time
+            return f" (already in {shorts} Shorts: pick or make another place unless the story returns here)"
+        return ""
+    lines = [f'- {a["kind"]} "{a["name"]}": {a.get("description", "")}{note(a)}' for a in made[:limit]]
     return "LIBRARY (made for earlier episodes; use them like the kit, by name):\n" + "\n".join(lines)
 
 
