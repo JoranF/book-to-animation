@@ -18,6 +18,7 @@ het bijbehorende bestand aan en zet je een regel in het [logboek](logboek.md).
 | Weten welke apps er op de server draaien en hoe ze samenhangen | [architectuur.md](architectuur.md) |
 | De apps (opnieuw) opzetten op Dokploy | [dokploy-setup.md](dokploy-setup.md) |
 | Begrijpen hoe een Short gemaakt wordt | [pipeline.md](pipeline.md) |
+| Lange video's (10 tot 20 min) in delen maken en per deel controleren | [long-form.md](long-form.md) |
 | De GPU en ACE-Step-muziek aan de praat krijgen | [gpu-acestep.md](gpu-acestep.md) |
 | Postiz, YouTube en TikTok koppelen | [postiz-en-publiceren.md](postiz-en-publiceren.md) |
 | Weten welke personages, props en achtergronden er zijn, en ze laten (her)maken | [asset-library.md](asset-library.md) |

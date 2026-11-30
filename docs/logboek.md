@@ -224,3 +224,10 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   de Clipper Studio (stream-clipper, Book Shorts): Story kiezen bij eigen
   onderwerp, `[Story]`-afleveringen, deel 2 wacht op deel 1, "Story · part 1 of 2"
   op de kaart. De book-app zet `part`/`parts` in `meta.json`.
+
+## 30-11-2026: lange video's in delen
+
+- Onderzoek naar lange psychologie/filosofie-kanalen (Pursuit of Wonder, Jung
+  Thoughts, Academy of Ideas) en wat kijkers vasthoudt; zie [long-form.md](long-form.md).
+- Nieuw: `/longs`, outline -> delen -> eindvideo in 16:9, elke stap eerst door
+  een editor-model (Fable 5.2) en dan door Joran goedgekeurd; redo per deel.

@@ -22,6 +22,10 @@ STEPS = {
                 "A first-time viewer scores the lines 1-10; below the minimum the dialogue is fixed once."),
     "assets": ("New assets", "ASSET_MODEL", "ASSET_EFFORT",
                "Makes a new character, prop or set when a script needs one; it is saved and reused after that."),
+    "long_writer": ("Long-form writer", "LONG_WRITER_MODEL", "LONG_WRITER_EFFORT",
+                    "Long videos: writes the story outline and every part (the dialogue)."),
+    "long_review": ("Long-form editor", "LONG_REVIEW_MODEL", "LONG_REVIEW_EFFORT",
+                    "Long videos: strict check of the outline and every part for mistakes before anything is rendered."),
     "analysis": ("Trends and playbook", "ANALYSIS_MODEL", "ANALYSIS_EFFORT",
                  "Weekly trend brief and the rules learned from the channel's numbers."),
 }

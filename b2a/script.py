@@ -253,13 +253,16 @@ def _extract_json(text: str) -> dict[str, Any]:
     return json.loads(match.group(0))
 
 
-def validate(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]:
+def validate(script: dict[str, Any], book: dict[str, Any],
+             scene_range: tuple[int, int] = (5, 16), word_range: tuple[int, int] = (60, 160)) -> dict[str, Any]:
+    """Normalise and check a finished script. The ranges are for a Short; a long-form
+    part (b2a/longform.py) passes its own."""
     scenes = script.get("scenes") or []
     speakers = allowed_speakers(script, book)
     script["voices"] = cast_mod.voices(book)       # the voice of every speaker of this book
     script["style"] = cast_mod.style(book)
-    if not 5 <= len(scenes) <= 16:
-        raise ValueError(f"Expected 5-16 scenes, got {len(scenes)}")
+    if not scene_range[0] <= len(scenes) <= scene_range[1]:
+        raise ValueError(f"Expected {scene_range[0]}-{scene_range[1]} scenes, got {len(scenes)}")
     for number, scene in enumerate(scenes, 1):
         spoken = str(scene.get("voice_text") or scene.get("narration") or "").strip()
         if not strip_tags(spoken):
@@ -278,8 +281,8 @@ def validate(script: dict[str, Any], book: dict[str, Any]) -> dict[str, Any]:
                 if actor["who"] == scene["speaker"]:
                     actor["talking"] = True
     words = sum(len(s["narration"].split()) for s in scenes)
-    if not 60 <= words <= 160:
-        raise ValueError(f"Narration has {words} words, expected 60-160")
+    if not word_range[0] <= words <= word_range[1]:
+        raise ValueError(f"Narration has {words} words, expected {word_range[0]}-{word_range[1]}")
     script.setdefault("hook", scenes[0]["narration"])
     script.setdefault("title", script["hook"][:60])
     script.setdefault("hook_type", "unknown")

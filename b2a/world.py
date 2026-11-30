@@ -28,6 +28,8 @@ REMASTER = config.REMASTER
 RES = (540, 960) if REMASTER else (360, 640)
 AMBIENT = 0.34 if REMASTER else 0.42   # fill light baked into every material
 RIM = 0.32              # remaster: soft light on the outline of every shape
+RES_LANDSCAPE = (RES[1], RES[0])  # long-form videos (16:9), same pixel count
+LANDSCAPE_SENSOR = 25   # mm; vertical sensor size for landscape shots (portrait uses 36)
 
 sin, cos, pi = math.sin, math.cos, math.pi
 Updater = Callable[[float, float], None]   # (seconds, scene length)
@@ -1074,13 +1076,15 @@ SETS: dict[str, Callable] = {
 
 # --- camera ---------------------------------------------------------------
 
-def make_camera(spec: dict[str, Any]) -> Updater:
+def make_camera(spec: dict[str, Any], landscape: bool = False) -> Updater:
     cam = bpy.data.objects.new("camera", bpy.data.cameras.new("camera"))
     bpy.context.scene.collection.objects.link(cam)
     bpy.context.scene.camera = cam
     cam.data.lens = spec.get("lens", 30)
     cam.data.sensor_fit = "VERTICAL"
-    cam.data.sensor_height = 36
+    # Landscape (long-form): a narrower vertical view, so the same stage numbers
+    # frame the actors about as big as in a Short, with more of the set beside them.
+    cam.data.sensor_height = LANDSCAPE_SENSOR if landscape else 36
     target = Vector(spec.get("target", (0, 0, 1.0)))
     dist, height, angle = spec.get("dist", 6.0), spec.get("height", 1.5), spec.get("angle", 0.0)
     move = spec.get("move", "push_in")
@@ -1287,7 +1291,8 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
                 if spec.get("talking"):
                     speak(char, t)
         updaters.append(animate)
-    updaters.append(make_camera(stage.get("camera", {})))
+    res = stage.get("res") or RES
+    updaters.append(make_camera(stage.get("camera", {}), res[0] > res[1]))
     return updaters
 
 
@@ -1322,7 +1327,7 @@ def render_scene(stage: dict[str, Any], seconds: float, out_dir: str, fps: int =
                  only_frame: int | None = None) -> int:
     """Render a scene as numbered PNG frames. Returns the number of frames."""
     updaters = build_scene(stage)
-    setup_render()
+    setup_render(*(stage.get("res") or RES))
     frames = max(int(round(seconds * fps)), 1)
     todo = [only_frame] if only_frame is not None else range(frames)
     for frame in todo:
