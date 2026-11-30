@@ -255,3 +255,14 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   `remotion` of `ab` (50/50). `meta.json` krijgt `overlay`, `learn.py` groepeert erop.
 - Dockerfile: Node 22, Chrome-bibliotheken, `npm ci` + `npx remotion browser ensure`.
   Zie [remotion-overlay.md](remotion-overlay.md).
+
+## 30-11-2026: Long-form volledig beheerd (eigen kanaal, A/B, leren)
+
+- Joran: lange video's komen op een apart YouTube-account en moeten net als de
+  Shorts zelf A/B-testen en van de cijfers leren.
+- Nieuw `b2a/longlearn.py` + endpoints `/api/longs/{id}/package`, `/feedback`,
+  `/sent` en `/api/longs-learnings`. Outline vraagt `thumbnail_options` en `tags`.
+  Dalingen in de retentiecurve worden herleid naar deel en zin; long-form playbook
+  gaat mee in outline- en deelprompts. Zie [long-form.md](long-form.md).
+- Uploaden, titel/thumbnail-rotatie en cijfers ophalen zit in stream-clipper (pagina Long videos).
+
