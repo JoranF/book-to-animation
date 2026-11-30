@@ -97,6 +97,7 @@ Plan ONE video as an outline. Return ONLY JSON:
 {{"title": "YouTube title under 70 chars: a named concept or problem plus what it does to you",
 "title_options": ["2 other titles"],
 "thumbnail_text": "2 to 4 words for the thumbnail",
+"thumbnail_options": ["2 other thumbnail texts of 2 to 4 words, a different angle each (they are A/B tested with the other titles)"],
 "promise": "what the viewer gets, one sentence",
 "idea": "the core idea in one plain sentence",
 "story": "the main character's situation and how it changes, 2 to 3 sentences",
@@ -108,7 +109,8 @@ Plan ONE video as an outline. Return ONLY JSON:
 "lessons": ["3 concrete things to do"],
 "question": "the question for the comments",
 "description": "YouTube description, 2 to 4 sentences, may name the book and author",
-"sources": ["what in the book this is based on, e.g. 'Enchiridion, ch. 1 and 5'"]}}
+"sources": ["what in the book this is based on, e.g. 'Enchiridion, ch. 1 and 5'"],
+"tags": ["5 to 10 YouTube search tags"]}}
 Make {parts} parts that add up to about {minutes} minutes. Part 1 is the cold \
 open and hook (60 to 100 seconds)."""
 
@@ -266,6 +268,16 @@ def cost(data: dict[str, Any]) -> dict[str, float]:
     return out
 
 
+def _learned() -> str:
+    """The long-form playbook and findings from posted long videos (longlearn.py); '' when none."""
+    try:
+        from . import longlearn
+        return longlearn.text()
+    except Exception as exc:  # noqa: BLE001 - learning is a bonus, never a reason to fail a script
+        print(f"long-form learnings skipped: {exc}")
+        return ""
+
+
 def _ask(system: str, user: str | list[dict[str, Any]], check, *, model: str, effort: str, step: str,
          max_tokens: int = 32000) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     messages = [{"role": "user", "content": user}] if isinstance(user, str) else user
@@ -296,6 +308,9 @@ def check_outline(data: dict[str, Any]) -> dict[str, Any]:
     data.setdefault("lessons", [])
     data.setdefault("sources", [])
     data.setdefault("description", data["promise"])
+    for key in ("title_options", "thumbnail_options", "tags"):
+        data[key] = [str(x).strip() for x in data.get(key) or [] if str(x or "").strip()] \
+            if isinstance(data.get(key), list) else []
     return data
 
 
@@ -367,6 +382,9 @@ def write_outline(data: dict[str, Any]) -> dict[str, Any]:
             f"What the book is about: {book['summary']}\n\nVideo topic: {data['topic']}\n")
     if data.get("idea"):
         user += f"Angle from the owner: {data['idea']}\n"
+    learned = _learned()
+    if learned:
+        user += f"\nWhat our earlier long videos taught us (YouTube numbers):\n{learned}\n"
     if data.get("outline") and data.get("outline_feedback"):
         user += ("\nThis is a REDO. The earlier outline:\n" + _outline_text(data["outline"]) +
                  f"\n\nThe channel owner wants this changed:\n{data['outline_feedback']}\n"
@@ -422,6 +440,9 @@ def write_part(data: dict[str, Any], index: int) -> dict[str, Any]:
             f"The OUTLINE of the whole video:\n{_outline_text(outline)}\n\n")
     for p in earlier:
         user += f"PART {p['index'] + 1} ({p['title']}), already written:\n{_lines(p['script']['scenes'])}\n\n"
+    learned = _learned()
+    if learned:
+        user += f"What our earlier long videos taught us (YouTube numbers):\n{learned}\n\n"
     user += f"Now write PART {index + 1}: {plan['title']}\nPurpose: {plan.get('purpose', '')}\nBeats:\n"
     user += "\n".join(f"- {b}" for b in plan["beats"]) + "\n"
     part = data["parts"][index]
@@ -602,11 +623,12 @@ def assemble(data: dict[str, Any], progress: Callable[[str], None] = print) -> d
             "title": outline["title"], "made_at": _now()}
 
 
-def make_thumbnail(data: dict[str, Any], dest: Path) -> Path:
-    """A frame of the cold open with the outline's 2 to 4 words in big letters."""
+def make_thumbnail(data: dict[str, Any], dest: Path, text: str | None = None, part: int | None = None) -> Path:
+    """A frame of the cold open (or of another part, for the A/B versions) with 2 to 4 words in big letters."""
     folder = longs_dir() / data["id"]
-    first = folder / data["parts"][0]["video"]
-    text = _drawtext(str(data["outline"].get("thumbnail_text") or "").upper())
+    parts = data["parts"]
+    first = folder / parts[min(part or 0, len(parts) - 1)]["video"]
+    text = _drawtext(str(text if text is not None else data["outline"].get("thumbnail_text") or "").upper())
     font = render._esc(config.FONT_FILE)
     at = min(4.0, render.duration(first) / 2)
     vf = (f"scale=1280:720,drawbox=x=0:y=ih*0.62:w=iw:h=ih*0.38:color=black@0.55:t=fill,"
@@ -783,4 +805,6 @@ def summary(data: dict[str, Any]) -> dict[str, Any]:
             "outline_status": data["outline_status"], "error": data.get("error"),
             "parts": [{"n": p["index"] + 1, "title": p["title"], "status": p["status"]} for p in parts],
             "waiting_for_you": (data["outline_status"] == "review") + sum(p["status"] == "review" for p in parts),
-            "final": data.get("final"), "cost_usd": round(sum(cost(data).values()), 2), "created_at": data["created_at"]}
+            "final": data.get("final"), "cost_usd": round(sum(cost(data).values()), 2), "created_at": data["created_at"],
+            "published": data.get("published"), "views": (data.get("analytics") or {}).get("views"),
+            "ab_winner": (data.get("ab") or {}).get("winner")}
