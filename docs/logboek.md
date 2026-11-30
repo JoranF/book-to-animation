@@ -281,3 +281,11 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   gaat mee in outline- en deelprompts. Zie [long-form.md](long-form.md).
 - Uploaden, titel/thumbnail-rotatie en cijfers ophalen zit in stream-clipper (pagina Long videos).
 
+
+## 30-11-2026 (avond): lange video's automatisch, op het boekenkanaal
+
+- Joran: lange video's automatisch maken en op het YouTube-kanaal van de boeken
+  zetten (alleen YouTube, niet als Short). Nieuw `POST /api/longs-auto`
+  (`longlearn.auto_next`): start de volgende video als er niets in de maak is,
+  kiest zelf het onderwerp (eerste: "Why you can't stop caring what people think").
+  Zie [long-form.md](long-form.md).

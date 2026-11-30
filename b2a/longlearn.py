@@ -305,3 +305,67 @@ def text() -> str:
 
 def summary() -> dict[str, Any]:
     return {"text": text(), "playbook": playbook(), "findings": _all_findings(), "min_videos": LONG_PLAYBOOK_MIN}
+
+
+# --- making the next long video on its own ------------------------------------------------
+
+# The first episode the long-form plan proposed (Third Night, separation of tasks).
+FIRST_TOPICS = {
+    "courage-to-be-disliked": ("Why you can't stop caring what people think",
+                               "Third Night: the separation of tasks. Whose task is it? Their opinion of you is their task."),
+}
+TOPIC_SYSTEM = """You pick the next topic for a YouTube channel with 10 to 20 minute animated \
+story videos about one philosophy book. A topic is one everyday problem the viewer has, answered \
+with one idea from the book, written as a curiosity title (max 70 characters, no clickbait lies). \
+Never repeat or closely echo a topic that was already made. Answer with one line: the topic, then \
+" || ", then one sentence naming the book idea and where it is in the book."""
+
+
+def _busy(longs: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """A long video still being made, or finished but not on YouTube yet."""
+    for d in longs:
+        if d.get("status") == "done" and not d.get("published"):
+            return d
+        if d.get("status") not in ("done", "failed") or (d.get("status") == "failed" and not d.get("given_up")):
+            return d
+    return None
+
+
+def next_topic(book: str, made: list[str]) -> tuple[str, str]:
+    from . import llm, longform
+    seen = {t.strip().lower() for t in made}
+    first = FIRST_TOPICS.get(book)
+    if first and first[0].lower() not in seen:
+        return first
+    for idea in longform.IDEAS.get(book, []):
+        if idea.lower() not in seen:
+            return idea, ""
+    answer = llm.ask(TOPIC_SYSTEM, [{"role": "user", "content": f"Book: {book}\nAlready made:\n"
+                                     + "\n".join(f"- {t}" for t in made) + "\n\n" + text()}],
+                     max_tokens=2000, model=config.ANALYSIS_MODEL, step="long-topic")
+    line = next((x for x in answer.splitlines() if x.strip()), "").strip()
+    topic, _, idea = line.partition("||")
+    return topic.strip().strip('"')[:120], idea.strip()
+
+
+def auto_next(book: str | None = None, minutes: int | None = None) -> dict[str, Any]:
+    """Start the next long video when nothing is in the pipeline. Made without owner checks
+    (auto_approve): the editor still checks every step and only passing steps go on."""
+    from . import longform
+    book = book or os.environ.get("LONG_BOOK", "courage-to-be-disliked")
+    minutes = minutes or int(os.environ.get("LONG_MINUTES", "14"))
+    longs = longform.list_longs()
+    busy = _busy(longs)
+    if busy and busy.get("status") == "failed":
+        tries = int(busy.get("auto_retries") or 0)
+        if tries < 3:          # a failed step is tried again a few times, then given up on
+            longform.update(busy["id"], lambda d: d.update(auto_retries=tries + 1))
+            longform.retry(busy["id"])
+            return {"started": False, "retried": True, "id": busy["id"], "status": "failed"}
+        longform.update(busy["id"], lambda d: d.update(given_up=True))
+        busy = _busy(longform.list_longs())
+    if busy:
+        return {"started": False, "id": busy["id"], "status": busy.get("status")}
+    topic, idea = next_topic(book, [d.get("topic", "") for d in longs if d.get("book") == book])
+    data = longform.create(book, topic, idea, minutes, auto_approve=True)
+    return {"started": True, "id": data["id"], "status": data["status"], "topic": topic}

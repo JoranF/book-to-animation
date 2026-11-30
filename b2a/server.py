@@ -778,6 +778,23 @@ def create_long(body: NewLong) -> dict[str, Any]:
     return _long_view(data)
 
 
+class AutoLong(BaseModel):
+    book: str = Field(default="", max_length=80)
+    minutes: int = Field(default=0, ge=0, le=25)
+
+
+@app.post("/api/longs-auto", dependencies=[Depends(auth)])
+def auto_long(body: AutoLong) -> dict[str, Any]:
+    """Start the next long video when none is being made or waiting to be posted (the Studio calls this)."""
+    try:
+        out = longlearn.auto_next(Path(body.book).name if body.book else None, body.minutes or None)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    if out.get("started") or out.get("retried"):
+        queue_long(out["id"])
+    return out
+
+
 @app.get("/api/longs/{long_id}", dependencies=[Depends(auth)])
 def get_long(long_id: str) -> dict[str, Any]:
     return _long_view(_long(long_id))

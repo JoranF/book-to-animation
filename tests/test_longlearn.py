@@ -121,3 +121,41 @@ def test_server_package_feedback_and_sent(data, monkeypatch):
     row = next(x for x in c.get("/api/longs").json()["longs"] if x["id"] == data["id"])
     assert row["published"]["url"].endswith("abcdefghijk") and row["views"] == 50
     assert c.get("/api/longs-learnings").json()["min_videos"] == longlearn.LONG_PLAYBOOK_MIN
+
+
+def test_auto_next_starts_the_first_planned_topic_then_waits(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    out = longlearn.auto_next("courage-to-be-disliked", 14)
+    assert out["started"] and out["topic"] == "Why you can't stop caring what people think"
+    d = longform.load(out["id"])
+    assert d["auto_approve"] and d["minutes"] == 14
+    again = longlearn.auto_next("courage-to-be-disliked")
+    assert not again["started"] and again["id"] == out["id"]          # one at a time
+    longform.update(out["id"], lambda x: x.update(status="done"))
+    assert not longlearn.auto_next("courage-to-be-disliked")["started"]   # done but not on YouTube yet
+    longlearn.mark_published(out["id"], {"url": "https://youtu.be/x", "video_id": "x"})
+    nxt = longlearn.auto_next("courage-to-be-disliked")
+    assert nxt["started"] and nxt["topic"] != out["topic"]
+
+
+def test_auto_next_retries_a_failed_video_three_times(monkeypatch, tmp_path):
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    first = longlearn.auto_next("courage-to-be-disliked")
+    for _ in range(3):
+        longform.update(first["id"], lambda x: x.update(status="failed", error="boom"))
+        assert longlearn.auto_next("courage-to-be-disliked")["retried"]
+    longform.update(first["id"], lambda x: x.update(status="failed", error="boom"))
+    out = longlearn.auto_next("courage-to-be-disliked")
+    assert out["started"] and out["id"] != first["id"]
+
+
+def test_server_auto_long(monkeypatch, tmp_path):
+    from b2a import server
+    monkeypatch.setattr(config, "DATA_DIR", tmp_path)
+    monkeypatch.setenv("APP_PASSWORD", "pw")
+    queued = []
+    monkeypatch.setattr(server, "queue_long", queued.append)
+    c = TestClient(server.app)
+    c.auth = ("studio", "pw")
+    r = c.post("/api/longs-auto", json={})
+    assert r.status_code == 200 and r.json()["started"] and queued == [r.json()["id"]]
