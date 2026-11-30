@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import random
 import zlib
 from typing import Any, Callable
@@ -864,6 +865,7 @@ PROPS: dict[str, Callable] = {
     "tree": prop_tree, "house": prop_house, "cloud": prop_cloud, "sun": prop_sun, "hill": prop_hill,
     "island": prop_island, "bed": prop_bed, "window": prop_window, "rug": prop_rug, "chair": prop_chair,
 }
+KIT_PROPS = dict(PROPS)    # the code versions; PROPS also holds the library props of the current scene
 
 
 # --- assets from the library ---------------------------------------------
@@ -926,6 +928,121 @@ def library_set(recipe: dict[str, Any]) -> list[Updater]:
         if updater:
             updaters.append(updater)
     return updaters
+
+
+# --- detailed models -----------------------------------------------------
+# A prop can carry a GLB model made with fal.ai (see meshgen.py):
+# recipe["mesh"] = {"path": ..., "height": metres, "size": [w, d, h] of the
+# built-in it replaces}. It gets the same flat retro light as everything else.
+
+MESH_TEXTURE = int(os.environ.get("MESH_TEXTURE", "256"))
+
+
+def _base_texture(mat):
+    """The model's colour texture and plain colour."""
+    if not mat or not mat.use_nodes:
+        return None, (0.6, 0.6, 0.6, 1)
+    nodes = mat.node_tree.nodes
+    for node in nodes:
+        if node.type == "BSDF_PRINCIPLED":
+            base = node.inputs["Base Color"]
+            color = tuple(base.default_value)
+            if base.is_linked and base.links[0].from_node.type == "TEX_IMAGE":
+                return base.links[0].from_node.image, color
+            images = [n.image for n in nodes if n.type == "TEX_IMAGE" and n.image
+                      and "normal" not in n.image.name.lower() and "rough" not in n.image.name.lower()]
+            return (images[0] if images else None), color
+    return None, (0.6, 0.6, 0.6, 1)
+
+
+def retro_material(mat):
+    """Diffuse + flat ambient glow like material(), with the texture shrunk and unfiltered (pixelated)."""
+    image, color = _base_texture(mat)
+    key = ("mesh", image.name if image else None, tuple(round(c, 3) for c in color))
+    if key in _materials:
+        return _materials[key]
+    if image and max(image.size) > MESH_TEXTURE:
+        w, h = image.size
+        k = MESH_TEXTURE / max(w, h)
+        image.scale(max(int(w * k), 1), max(int(h * k), 1))
+    new = bpy.data.materials.new(f"m_mesh_{len(_materials)}")
+    new.use_nodes = True
+    nodes, links = new.node_tree.nodes, new.node_tree.links
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    diffuse = nodes.new("ShaderNodeBsdfDiffuse")
+    emission = nodes.new("ShaderNodeEmission")
+    add = nodes.new("ShaderNodeAddShader")
+    emission.inputs["Strength"].default_value = AMBIENT
+    if image:
+        tex = nodes.new("ShaderNodeTexImage")
+        tex.image = image
+        tex.interpolation = "Closest"
+        links.new(tex.outputs["Color"], diffuse.inputs["Color"])
+        links.new(tex.outputs["Color"], emission.inputs["Color"])
+    else:
+        diffuse.inputs["Color"].default_value = color
+        emission.inputs["Color"].default_value = color
+    links.new(diffuse.outputs["BSDF"], add.inputs[0])
+    links.new(emission.outputs["Emission"], add.inputs[1])
+    links.new(add.outputs["Shader"], out.inputs["Surface"])
+    _materials[key] = new
+    return new
+
+
+def mesh_prop(mesh: dict[str, Any], p: dict[str, Any]) -> Updater | None:
+    """Place a GLB model: standing on the floor at pos, as tall as the prop it replaces."""
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=mesh["path"])
+    new = [o for o in bpy.data.objects if o not in before]
+    meshes = [o for o in new if o.type == "MESH"]
+    if not meshes:
+        raise ValueError(f"no mesh in {mesh['path']}")
+    bpy.context.view_layer.update()
+    corners = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
+    lo = Vector([min(c[i] for c in corners) for i in range(3)])
+    hi = Vector([max(c[i] for c in corners) for i in range(3)])
+    tall = max(hi.z - lo.z, 1e-4)
+    s = float(mesh.get("height") or tall) / tall
+    k = float(p.get("scale", 1.0)) * (float(p["size"]) if isinstance(p.get("size"), (int, float)) else 1.0)
+    sx = sy = sz = s * k
+    ref = mesh.get("size")
+    if ref and isinstance(p.get("w"), (int, float)):
+        sx *= p["w"] / ref[0]
+    if ref and isinstance(p.get("h"), (int, float)):
+        sz *= p["h"] / ref[2]
+    inner = joint("mesh_inner")
+    for obj in new:
+        if obj.parent is None:
+            obj.parent = inner
+    for obj in meshes:
+        for slot in obj.material_slots:
+            slot.material = retro_material(slot.material)
+        if not obj.material_slots:
+            obj.data.materials.append(retro_material(None))
+    inner.location = (-(lo.x + hi.x) / 2 * sx, -(lo.y + hi.y) / 2 * sy, -lo.z * sz)
+    inner.scale = (sx, sy, sz)
+    pos = list(p.get("pos", (0, 0)))
+    z = pos[2] if len(pos) > 2 else p.get("z", 0.0)
+    anchor = joint("mesh", (pos[0], pos[1], z))
+    deg(anchor, z=float(p.get("turn", 0.0)) + float(mesh.get("turn", 0.0)))
+    inner.parent = anchor
+    return None
+
+
+def use_library_props(library: dict[str, Any]) -> None:
+    """Library props become part of the kit for this scene, so sets (built-in or
+    generated) place them too; a model of a built-in prop replaces the code one."""
+    PROPS.clear()
+    PROPS.update(KIT_PROPS)
+    for name, entry in library.items():
+        recipe = entry.get("recipe") or {}
+        if entry.get("kind") != "prop":
+            continue
+        if (recipe.get("mesh") or {}).get("path"):
+            PROPS[name] = lambda p, m=recipe["mesh"]: mesh_prop(m, p)
+        elif recipe.get("parts"):
+            PROPS[name] = lambda p, r=recipe: library_prop(r, p)
 
 
 def character_look(recipe: dict[str, Any]) -> dict[str, Any]:
@@ -1247,6 +1364,7 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
         return entry["recipe"] if entry and entry.get("kind") == kind and entry.get("recipe") else None
 
     base_seed = int(stage.get("seed", 0)) ^ zlib.crc32(json.dumps(stage, sort_keys=True).encode())
+    use_library_props(library)
     set_name = stage.get("set", "field")
     if recipe("set", set_name):
         updaters.extend(library_set(recipe("set", set_name)))
@@ -1256,9 +1374,9 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
     _keep_on_set(actors, set_name, recipe("set", set_name))
     spots = _actor_spots(actors)
     for spec in stage.get("props", []):
-        own = recipe("prop", spec["type"])
-        build = (lambda sp, own=own: library_prop(own, sp)) if own else PROPS[spec["type"]]
-        spec, lift = _flat_pos(dict(spec), bool(own))
+        build = PROPS[spec["type"]]        # library props are in PROPS too (use_library_props)
+        own = build is not KIT_PROPS.get(spec["type"])
+        spec, lift = _flat_pos(dict(spec), own)
         if lift:
             build = (lambda sp, build=build, lift=lift: _lifted(build, sp, lift))
         updater = _place_prop(build, spec, spots)

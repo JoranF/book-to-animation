@@ -37,6 +37,11 @@ STYLE_WORDS = ("a detailed polygon 3D game style (visible flat-shaded polygons, 
 ASSET_MODEL = os.environ.get("ASSET_MODEL", "claude-fable-5-2")   # Fable 5.2: best 3D design (user choice 2026-11-28)
 ASSET_EFFORT = os.environ.get("ASSET_EFFORT", "medium")
 ASSET_MAX_NEW = int(os.environ.get("ASSET_MAX_NEW", "3"))   # new assets per Short, 0 = only the library
+# detailed props: concept image + image-to-3D on fal.ai (needs FAL_KEY; MESH_ASSETS=0 turns it off), see meshgen.py
+MESH_IMAGE_MODEL = os.environ.get("MESH_IMAGE_MODEL", "fal-ai/nano-banana-pro")
+MESH_3D_MODEL = os.environ.get("MESH_3D_MODEL", "tripo3d/p2/image-to-3d")
+MESH_FACES = int(os.environ.get("MESH_FACES", "3000"))      # low-poly on purpose: retro look, fast renders
+MESH_TEXTURE = int(os.environ.get("MESH_TEXTURE", "256"))   # textures shrunk to this many pixels, unfiltered
 
 # Clarity check: a score from 1 to 10; below CLARITY_MIN the writer rewrites
 # the lines the test viewer did not understand. 0 turns it off.
