@@ -31,6 +31,19 @@ ASSET_MODEL = os.environ.get("ASSET_MODEL", "claude-sonnet-5-5")
 ASSET_EFFORT = os.environ.get("ASSET_EFFORT", "medium")
 ASSET_MAX_NEW = int(os.environ.get("ASSET_MAX_NEW", "3"))   # new assets per Short, 0 = only the library
 
+# Long-form videos (b2a/longform.py): the story outline and every part are
+# written on LONG_WRITER_MODEL and checked by a strict editor on LONG_REVIEW_MODEL.
+# A part scoring under LONG_REVIEW_MIN (or with an error) is rewritten once.
+LONG_WRITER_MODEL = os.environ.get("LONG_WRITER_MODEL", "claude-fable-5-2")
+LONG_WRITER_EFFORT = os.environ.get("LONG_WRITER_EFFORT", "high")
+LONG_REVIEW_MODEL = os.environ.get("LONG_REVIEW_MODEL", "claude-fable-5-2")
+LONG_REVIEW_EFFORT = os.environ.get("LONG_REVIEW_EFFORT", "high")
+LONG_REVIEW_MIN = int(os.environ.get("LONG_REVIEW_MIN", "8"))
+LONG_WPM = int(os.environ.get("LONG_WPM", "140"))          # spoken words per minute
+LONG_SUBTITLES = os.environ.get("LONG_SUBTITLES", "1") != "0"
+LONG_MUSIC_VOLUME = float(os.environ.get("LONG_MUSIC_VOLUME", "0.10"))  # quieter under long talks
+LONG_RENDER_RES = (640, 360)   # Blender size for 16:9, scaled up with hard pixels like the Shorts
+
 # Clarity check: a score from 1 to 10; below CLARITY_MIN the writer gets one
 # chance to fix the lines the checker did not understand. 0 turns it off.
 CLARITY_MIN = int(os.environ.get("CLARITY_MIN", "7"))
@@ -59,6 +72,7 @@ PIPER_LENGTH_SCALE = float(os.environ.get("PIPER_LENGTH_SCALE", "1.18"))
 
 # --- output --------------------------------------------------------------
 WIDTH, HEIGHT, FPS = 1080, 1920, 30
+LONG_WIDTH, LONG_HEIGHT = 1920, 1080      # long-form videos (b2a/longform.py)
 MUSIC_VOLUME = float(os.environ.get("MUSIC_VOLUME", "0.16"))
 # Retro sound effects (b2a/sfx.py). 0 turns them off.
 SFX_VOLUME = float(os.environ.get("SFX_VOLUME", "0.25"))

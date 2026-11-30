@@ -113,3 +113,10 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   bij het maken van een Short: de 3D-regie vraagt tot 32k tokens, en de Anthropic SDK
   weigert dan een gewone (niet-streamende) aanroep. `b2a/llm.py` streamt nu altijd
   (`messages.stream` + `get_final_message`), voor alle Claude-stappen.
+
+## 30-11-2026: lange video's in delen
+
+- Onderzoek naar lange psychologie/filosofie-kanalen (Pursuit of Wonder, Jung
+  Thoughts, Academy of Ideas) en wat kijkers vasthoudt; zie [long-form.md](long-form.md).
+- Nieuw: `/longs`, outline -> delen -> eindvideo in 16:9, elke stap eerst door
+  een editor-model (Fable 5.2) en dan door Joran goedgekeurd; redo per deel.
