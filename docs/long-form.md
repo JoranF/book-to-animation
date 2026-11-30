@@ -62,8 +62,39 @@ doorgaan (handig als het eenmaal goed loopt).
   worker doet steeds één stap (één deel) en zet de video dan achteraan in de rij,
   zodat Shorts er tussendoor kunnen.
 
+## Na de render: uploaden, A/B-test en leren (30-11-2026)
+
+Lange video's gaan naar het **YouTube-kanaal van de boeken** (zelfde kanaal als de
+Shorts, als gewone video, alleen YouTube; besluit Joran 30-11-2026 avond). Het uploaden, de A/B-test en
+het ophalen van de cijfers doet de Studio (stream-clipper, pagina **Long videos**,
+zie `docs/lange-videos.md` daar). De boek-app levert en leert (`b2a/longlearn.py`):
+
+- `GET /api/longs/{id}/package`: video, beschrijving met hoofdstukken, tags en tot
+  drie versies van titel + thumbnail (A = de titel en thumbnail van de outline,
+  B en C = `title_options` / `thumbnail_options` op een beeld uit een later deel).
+  De extra thumbnails worden bij de eerste aanvraag gemaakt, dus ook voor oudere video's.
+- `PATCH /api/longs/{id}/feedback`: de Studio stuurt elke 6 uur views, kijk-%,
+  retentiecurve, verkeersbronnen en de stand van de A/B-test.
+- `POST /api/longs/{id}/sent`: de YouTube-link na het uploaden.
+- `GET /api/longs-learnings`: wat de schrijvers nu te horen krijgen.
+
+Wat er geleerd wordt: hoeveel kijkers er na 30 seconden nog zijn, de drie grootste
+dalingen in de curve (met het deel en de zin die op dat moment klonk) en welke
+titel/thumbnail won. Vanaf `LONG_PLAYBOOK_MIN` (standaard 2) video's met cijfers
+schrijft Claude (`ANALYSIS_MODEL`) maximaal 1x per dag een long-form playbook
+(`DATA_DIR/long_playbook.json`). Playbook en bevindingen gaan mee in de prompt van
+de outline en van elk deel. De outline vraagt nu ook `thumbnail_options` en `tags`.
+
+## Automatisch de volgende video (30-11-2026)
+
+`POST /api/longs-auto` (body optioneel `book`, `minutes`) start de volgende lange
+video als er geen in de maak is en geen afgemaakte op upload wacht. De Studio roept
+dit elke 6 uur aan. Onderwerp: eerst het plan-onderwerp ("Why you can't stop caring
+what people think", Third Night), dan `IDEAS`, daarna kiest Claude (`ANALYSIS_MODEL`)
+een nieuw onderwerp. Altijd met `auto_approve`. Een mislukte video wordt tot 3 keer
+opnieuw geprobeerd, daarna overgeslagen. Env: `LONG_BOOK` (standaard
+`courage-to-be-disliked`), `LONG_MINUTES` (standaard 14).
+
 ## Nog niet gedaan
 
-- Posten via Studio/Postiz: download nu de video, thumbnail en beschrijving van
-  de pagina. Long-form in Studio is een volgende stap.
 - Shorts knippen uit de lange video.

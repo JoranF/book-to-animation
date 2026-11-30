@@ -270,3 +270,22 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   JSON af was. `b2a/llm.py` vraagt nu bij een afgebroken antwoord opnieuw met
   het dubbele budget (16k → 32k → 64k, `MAX_TOKENS_CAP`) en faalt pas daarna.
   Geldt voor elke stap (script, check, staging, assets, long form).
+
+## 30-11-2026: Long-form volledig beheerd (eigen kanaal, A/B, leren)
+
+- Joran: lange video's komen op een apart YouTube-account en moeten net als de
+  Shorts zelf A/B-testen en van de cijfers leren.
+- Nieuw `b2a/longlearn.py` + endpoints `/api/longs/{id}/package`, `/feedback`,
+  `/sent` en `/api/longs-learnings`. Outline vraagt `thumbnail_options` en `tags`.
+  Dalingen in de retentiecurve worden herleid naar deel en zin; long-form playbook
+  gaat mee in outline- en deelprompts. Zie [long-form.md](long-form.md).
+- Uploaden, titel/thumbnail-rotatie en cijfers ophalen zit in stream-clipper (pagina Long videos).
+
+
+## 30-11-2026 (avond): lange video's automatisch, op het boekenkanaal
+
+- Joran: lange video's automatisch maken en op het YouTube-kanaal van de boeken
+  zetten (alleen YouTube, niet als Short). Nieuw `POST /api/longs-auto`
+  (`longlearn.auto_next`): start de volgende video als er niets in de maak is,
+  kiest zelf het onderwerp (eerste: "Why you can't stop caring what people think").
+  Zie [long-form.md](long-form.md).
