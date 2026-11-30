@@ -19,9 +19,33 @@ def _has_fallbacks(model: str) -> bool:
     return model.startswith(("claude-opus-5", "claude-sonnet-5-5", "claude-fable-5"))
 
 
+# When an answer is cut off, ask again with a bigger budget (doubling) up to this cap,
+# instead of failing the whole Short: adaptive thinking on a high effort can use most
+# of a 16k budget before the JSON is written.
+MAX_TOKENS_CAP = 64000
+
+
 def ask(system: str, messages: list[dict[str, Any]], max_tokens: int = 16000,
         model: str | None = None, effort: str | None = None, step: str = "script") -> str:
-    """Send a conversation, get the text of the answer. Reads ANTHROPIC_API_KEY."""
+    """Send a conversation, get the text of the answer. Reads ANTHROPIC_API_KEY.
+    An answer cut off by max_tokens is asked again with twice the budget (up to
+    MAX_TOKENS_CAP) before it counts as a failure."""
+    while True:
+        try:
+            return _ask_once(system, messages, max_tokens, model, effort, step)
+        except _CutOff:
+            if max_tokens >= MAX_TOKENS_CAP:
+                raise RuntimeError("Claude's answer was cut off (max_tokens)") from None
+            max_tokens = min(max_tokens * 2, MAX_TOKENS_CAP)
+            print(f"[llm] {step}: answer cut off, retrying with max_tokens={max_tokens}", flush=True)
+
+
+class _CutOff(Exception):
+    """The answer hit max_tokens."""
+
+
+def _ask_once(system: str, messages: list[dict[str, Any]], max_tokens: int,
+              model: str | None, effort: str | None, step: str) -> str:
     model = model or config.SCRIPT_MODEL
     kwargs: dict[str, Any] = dict(
         model=model, max_tokens=max_tokens, system=system, messages=messages,
@@ -52,7 +76,7 @@ def ask(system: str, messages: list[dict[str, Any]], max_tokens: int = 16000,
         raise RuntimeError("Claude declined to write this")
     text = "".join(block.text for block in reply.content if block.type == "text")
     if reply.stop_reason == "max_tokens":
-        raise RuntimeError("Claude's answer was cut off (max_tokens)")
+        raise _CutOff()
     return text
 
 

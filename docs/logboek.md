@@ -255,3 +255,12 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   `remotion` of `ab` (50/50). `meta.json` krijgt `overlay`, `learn.py` groepeert erop.
 - Dockerfile: Node 22, Chrome-bibliotheken, `npm ci` + `npx remotion browser ensure`.
   Zie [remotion-overlay.md](remotion-overlay.md).
+
+## 30-11-2026: afgebroken Claude-antwoord kost niet meer de hele Short
+
+- De Short "The Polite Yes That Secretly Makes You Resentful" faalde met
+  "Claude's answer was cut off (max_tokens)": de scriptstap (Opus 5.5, effort
+  high, adaptief denken) liep tegen de grens van 16.000 tokens aan voordat de
+  JSON af was. `b2a/llm.py` vraagt nu bij een afgebroken antwoord opnieuw met
+  het dubbele budget (16k → 32k → 64k, `MAX_TOKENS_CAP`) en faalt pas daarna.
+  Geldt voor elke stap (script, check, staging, assets, long form).
