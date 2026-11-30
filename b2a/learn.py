@@ -236,6 +236,7 @@ def performance(shorts: list[dict[str, Any]]) -> dict[str, Any]:
         "music": group(lambda m: (m.get("music") or {}).get("mood") if isinstance(m.get("music"), dict) else None),
         "book": group(lambda m: m.get("book")),
         "art_style": group(lambda m: m.get("art_style")),   # A/B test, see abtest.py
+        "overlay": group(lambda m: m.get("overlay")),       # A/B test, see overlay.py
         # the words around the video: hook line, title, description and hashtags
         "hook_kind": group(lambda m: _text_kind(m.get("hook"))),
         "hook_length": group(_hook_length),
@@ -291,6 +292,7 @@ def retention(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "length": group(lambda m: _length(m.get("duration_seconds"))),
         "talk": group(_talk),
         "art_style": group(lambda m: m.get("art_style")),
+        "overlay": group(lambda m: m.get("overlay")),
         "hook_kind": group(lambda m: _text_kind(m.get("hook"))),
         "hook_length": group(_hook_length),
         "drops": drops[:10],

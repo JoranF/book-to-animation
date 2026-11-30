@@ -77,6 +77,8 @@ YouTube en TikTok koppelen: zie [postiz-en-publiceren.md](postiz-en-publiceren.m
    | `ART_STYLE` | nee | `remaster` (standaard: meer polygonen en detail, zichtbaar hoekig, zacht licht, lichtere CRT) of `classic` (oude low-poly look). Wordt alleen gebruikt voor previews en als de A/B-test uit staat. Zie stijl-remaster.md |
    | `AB_STYLE_MODE` | nee | Startwaarde van de A/B-test van de stijl: `auto` (standaard), `ab`, `remaster` of `classic`. Het dashboard wint |
    | `AB_MIN_POSTS` | nee | Shorts met cijfers per stijl voordat `auto` een winnaar kiest. Standaard 6 |
+   | `OVERLAY_MODE` | nee | Startwaarde van de tekst-overlay: `ffmpeg` (standaard, de huidige captions), `remotion` of `ab` (50/50). Het dashboard wint. Zie remotion-overlay.md |
+   | `REMOTION_CONCURRENCY` / `REMOTION_TIMEOUT` | nee | Hoeveel Chrome-tabs Remotion tegelijk gebruikt (standaard: de helft van de cores) en hoe lang een render mag duren (standaard 1800 s) |
    | `ASSET_PREVIEWS` | nee | `0` = geen preview-PNG renderen bij nieuwe assets. Standaard aan |
    | `ANALYSIS_MODEL` / `ANALYSIS_EFFORT` | nee | Trend-brief en playbook. Standaard `claude-sonnet-5-5`, `medium` |
    | `ELEVENLABS_VOICE_<NAAM>` | nee | Voice-id van een personage, wint van `book.json` in elk boek (bijv. `_NARRATOR`, `_PHILOSOPHER`, `_YOUTH`, `_EMPEROR`) |

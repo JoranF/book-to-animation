@@ -1,0 +1,19 @@
+{
+  "name": "b2a-overlay",
+  "private": true,
+  "description": "Remotion overlay for the Blender Shorts: captions, hook title, speaker tags and a progress bar on top of the rendered scenes.",
+  "scripts": {
+    "render": "remotion render src/index.ts Short",
+    "studio": "remotion studio src/index.ts"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.547",
+    "react": "19.2.0",
+    "react-dom": "19.2.0",
+    "remotion": "4.0.547"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "typescript": "5.9.3"
+  }
+}

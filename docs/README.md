@@ -24,6 +24,7 @@ het bijbehorende bestand aan en zet je een regel in het [logboek](logboek.md).
 | Weten welke personages, props en achtergronden er zijn, en ze laten (her)maken | [asset-library.md](asset-library.md) |
 | Welke cast en stijl elk boek heeft, en hoe scripts duidelijk blijven | [cast-en-duidelijkheid.md](cast-en-duidelijkheid.md) |
 | De beeldstijl (remaster vs. classic), wat er veranderd is, de rendertijd en de A/B-test tussen de twee | [stijl-remaster.md](stijl-remaster.md) |
+| De tekst-overlay met Remotion (captions, hook-kaart, sprekerlabels) en de A/B-test tegen de FFmpeg-captions | [remotion-overlay.md](remotion-overlay.md) |
 | Hele verhalen vertellen in een Short (story mode, meerdere shots per zin) en wat daarvoor nog moet | [verhaal-shorts.md](verhaal-shorts.md) |
 | Feedback geven op Shorts, leren van analytics, automatisch posten per account | [feedback-loop-en-autopost.md](feedback-loop-en-autopost.md) |
 | Iets is stuk (521, 502, lege tab, build faalt) | [problemen-oplossen.md](problemen-oplossen.md) |
