@@ -68,7 +68,7 @@ def test_recipes_are_checked():
         assets.check_recipe("prop", {"parts": [{"shape": "teapot", "color": "#ffffff", "size": [1, 1, 1]}]})
     with pytest.raises(ValueError, match="colour"):
         assets.check_recipe("prop", {"parts": [{"shape": "box", "color": "red", "size": [1, 1, 1]}]})
-    with pytest.raises(ValueError, match="built-in props"):
+    with pytest.raises(ValueError, match="props that exist"):
         assets.check_recipe("set", {**CLASSROOM["recipe"], "props": [{"type": "smartphone"}]})
     look = assets.check_recipe("character", TEACHER["recipe"])
     assert look["shoe_tip"] == "#222222" and look["glasses"]

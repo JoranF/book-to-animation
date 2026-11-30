@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
-from . import assets, config, learn, longform, music, pipeline, plan as plan_mod, script as script_mod, settings, trends
+from . import assets, config, learn, longform, meshgen, music, pipeline, plan as plan_mod, script as script_mod, settings, trends
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -457,6 +457,27 @@ def unmark_asset(kind: str, name: str) -> dict[str, Any]:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
 
+@app.post("/api/assets/models", dependencies=[Depends(auth)])
+def make_models() -> dict[str, Any]:
+    """Give every built-in prop that can have one a detailed 3D model (fal.ai, made once)."""
+    if not meshgen.enabled():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Set FAL_KEY to make detailed models")
+    _asset_job("models", assets.upgrade_all)
+    return {"status": "working"}
+
+
+@app.post("/api/assets/prop/{name}/model", dependencies=[Depends(auth)])
+def make_model(name: str, body: AssetRebuild) -> dict[str, Any]:
+    """Replace one built-in prop by a detailed 3D model."""
+    kind, name = _asset_key("prop", name)
+    if name not in assets.MESHABLE:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Only these props can get a model: {sorted(assets.MESHABLE)}")
+    if not meshgen.enabled():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Set FAL_KEY to make detailed models")
+    _asset_job(f"prop/{name}", lambda: assets.upgrade(name, body.note))
+    return {"status": "working"}
+
+
 @app.patch("/api/assets/{kind}/{name}", dependencies=[Depends(auth)])
 def edit_asset(kind: str, name: str, body: AssetEdit) -> dict[str, Any]:
     """Change tags, aliases (other names it is found by) or the description of a generated asset."""
@@ -565,7 +586,9 @@ video{width:100%;border-radius:8px;background:#000}small{color:#aaa}.job{padding
 <button>Save models</button> <small id=modelmsg></small></form></details>
 <details id=assetbox><summary>Asset library (characters, props, sets)</summary>
 <small>Built-in assets are the fixed kit; generated ones were made by Claude when a script needed them and are reused in every Short.
-Rebuild = made again the next time a Short uses it (or now). The youth and the philosopher are locked.</small>
+Rebuild = made again the next time a Short uses it (or now). The youth and the philosopher are locked.
+New props get a detailed 3D model (image + fal.ai) when FAL_KEY is set.</small>
+<button onclick="allModels()">Detailed models for the built-in furniture</button> <small id=modelsmsg></small>
 <select id=assetkind onchange="assetList()"><option value="">All kinds</option><option>character</option><option>prop</option><option>set</option></select>
 <div class=grid id=assets></div></details>
 <div id=jobs></div><h2>Shorts</h2><div class=grid id=shorts></div>
@@ -605,13 +628,18 @@ const kind=document.getElementById('assetkind').value,jobs=window.assetJobs||{};
 document.getElementById('assets').innerHTML=assetData.filter(a=>!kind||a.kind===kind).map(a=>{const key=a.kind+'/'+a.name,j=jobs[key];
 return `<div class=job>${a.has_preview?`<img style="width:100%;image-rendering:pixelated;border-radius:6px" loading=lazy src="/api/assets/${esc(key)}/preview?v=${esc(a.version||0)}">`:''}
 <b>${esc(a.name)}</b> <small>${esc(a.kind)}, ${esc(a.source==='generated'?(a.overrides_builtin?'replaces built-in':'generated')+' v'+a.version+', used '+(a.used||0)+'x':a.source==='builtin_pending'?'built-in, waiting for rebuild':'built-in')}</small><br>
-<small>${esc(a.description)}</small><br><small>${esc((a.tags||[]).join(', '))}</small>
+<small>${esc(a.description)}</small><br><small>${esc((a.tags||[]).join(', '))}</small>${a.has_model?'<br><small>detailed 3D model</small>':''}
 ${j?`<br><small>${esc(j.status)} ${esc(j.error||'')}</small>`:''}
 ${a.locked?'<br><small>locked (recurring character)</small>':a.rebuild?`<br><small>marked for rebuild: ${esc(a.rebuild_note||'no note')}</small><button onclick="unmark('${esc(key)}')">Cancel rebuild</button>`:
-`<input id="note-${esc(key)}" placeholder="What should change? (optional)"><button onclick="rebuild('${esc(key)}',false)">Rebuild next time</button><button onclick="rebuild('${esc(key)}',true)">Rebuild now</button>`}
+`<input id="note-${esc(key)}" placeholder="What should change? (optional)"><button onclick="rebuild('${esc(key)}',false)">Rebuild next time</button><button onclick="rebuild('${esc(key)}',true)">Rebuild now</button>${a.can_get_model&&!a.has_model?`<button onclick="oneModel('${esc(a.name)}')">Make 3D model</button>`:''}`}
 ${a.source==='generated'||a.source==='builtin_pending'?`<button style="background:#555;color:#eee" onclick="resetAsset('${esc(key)}')">${a.overrides_builtin||a.source==='builtin_pending'?'Back to built-in':'Delete'}</button>`:''}</div>`}).join('')}
 async function rebuild(key,now){const note=document.getElementById('note-'+key).value;
 await fetch('/api/assets/'+key+'/rebuild',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({note,now})});assetList()}
+async function oneModel(name){const note=document.getElementById('note-prop/'+name).value;
+const r=await fetch('/api/assets/prop/'+name+'/model',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({note})});
+if(!r.ok)alert((await r.json()).detail);assetList()}
+async function allModels(){const r=await fetch('/api/assets/models',{method:'POST'});
+document.getElementById('modelsmsg').textContent=r.ok?'Working, about a minute per prop':(await r.json()).detail;assetList()}
 async function unmark(key){await fetch('/api/assets/'+key+'/rebuild',{method:'DELETE'});assetList()}
 async function resetAsset(key){if(!confirm('Remove the generated version of '+key+'?'))return;await fetch('/api/assets/'+key,{method:'DELETE'});assetList()}
 document.getElementById('assetbox').ontoggle=e=>{if(e.target.open)assetList()};
