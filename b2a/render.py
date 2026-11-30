@@ -12,6 +12,8 @@ from typing import Any
 from . import config
 
 W, H, FPS = config.WIDTH, config.HEIGHT, config.FPS
+VERTICAL = (W, H)
+LANDSCAPE = (config.LONG_WIDTH, config.LONG_HEIGHT)   # long-form videos, 16:9
 X264 = ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-r", str(FPS)]
 
 
@@ -32,19 +34,26 @@ def duration(path: Path) -> float:
 
 # --- scenes ----------------------------------------------------------------
 
-FILL = f"scale={W}:{H}:force_original_aspect_ratio=increase:flags=neighbor,crop={W}:{H}"
+def fill(size: tuple[int, int] = VERTICAL) -> str:
+    w, h = size
+    return f"scale={w}:{h}:force_original_aspect_ratio=increase:flags=neighbor,crop={w}:{h}"
 
 
-def scene_from_clip(clip: Path, seconds: float, dest: Path) -> None:
+FILL = fill()
+
+
+def scene_from_clip(clip: Path, seconds: float, dest: Path, size: tuple[int, int] = VERTICAL) -> None:
     """Fit a generated clip to the scene length: slow down a little, then hold."""
     stretch = min(max(seconds / max(duration(clip), 0.1), 1.0), 1.3)
-    vf = f"setpts={stretch:.4f}*PTS,{FILL},fps={FPS},tpad=stop_mode=clone:stop_duration=20"
+    vf = f"setpts={stretch:.4f}*PTS,{fill(size)},fps={FPS},tpad=stop_mode=clone:stop_duration=20"
     ffmpeg("-i", str(clip), "-vf", vf, "-t", f"{seconds:.3f}", "-an",
            *X264, "-crf", "14", "-preset", "veryfast", str(dest))
 
 
-def scene_from_image(image: Path, seconds: float, dest: Path, index: int) -> None:
+def scene_from_image(image: Path, seconds: float, dest: Path, index: int,
+                     size: tuple[int, int] = VERTICAL) -> None:
     """Slow camera move over a still image (alternating push in / pull out)."""
+    W, H = size
     frames = max(int(round(seconds * FPS)), 1)
     zoom = f"1+0.12*on/{frames}" if index % 2 == 0 else f"1.12-0.12*on/{frames}"
     vf = (
@@ -80,8 +89,11 @@ def caption_chunks(words: list[dict[str, Any]], max_words: int = 3, max_chars: i
     return chunks
 
 
-def write_captions(words: list[dict[str, Any]], dest: Path) -> Path:
+def write_captions(words: list[dict[str, Any]], dest: Path, size: tuple[int, int] = VERTICAL) -> Path:
     """Word-by-word captions: the spoken word lights up yellow."""
+    if size[0] > size[1]:
+        return write_subtitles(words, dest, size)
+    W, H = size
     header = f"""[Script Info]
 ScriptType: v4.00+
 PlayResX: {W}
@@ -112,10 +124,56 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     return dest
 
 
+def subtitle_chunks(words: list[dict[str, Any]], max_words: int = 9, max_chars: int = 44) -> list[list[dict[str, Any]]]:
+    """Longer groups for landscape subtitles: up to a phrase, never across a sentence end."""
+    chunks: list[list[dict[str, Any]]] = []
+    current: list[dict[str, Any]] = []
+    for word in words:
+        length = sum(len(w["text"]) + 1 for w in current) + len(word["text"])
+        if current and (len(current) >= max_words or length > max_chars):
+            chunks.append(current)
+            current = []
+        current.append(word)
+        if word["text"].rstrip('"\')').endswith((".", "?", "!", ":", ";")):
+            chunks.append(current)
+            current = []
+    if current:
+        chunks.append(current)
+    return chunks
+
+
+def write_subtitles(words: list[dict[str, Any]], dest: Path, size: tuple[int, int] = LANDSCAPE) -> Path:
+    """Calm subtitles for long-form: one phrase at a time, low on the screen, no word pops
+    (a 15-minute video with Shorts-style captions is tiring to watch)."""
+    W, H = size
+    header = f"""[Script Info]
+ScriptType: v4.00+
+PlayResX: {W}
+PlayResY: {H}
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Sub,{config.FONT_NAME},{max(H // 30, 18)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,{max(H // 270, 2)},2,2,{W // 10},{W // 10},{H // 14},1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+    lines = []
+    for chunk in subtitle_chunks(words):
+        text = " ".join(w["text"] for w in chunk).replace("{", "(").replace("}", ")")
+        end = max(chunk[-1]["end"], chunk[0]["start"] + 0.6)
+        lines.append(f"Dialogue: 0,{_ts(chunk[0]['start'])},{_ts(end)},Sub,,0,0,0,,{text}")
+    dest.write_text(header + "\n".join(lines) + "\n", encoding="utf-8")
+    return dest
+
+
 # --- final edit ------------------------------------------------------------
 
-def scanlines(dest: Path) -> Path:
+def scanlines(dest: Path, size: tuple[int, int] = VERTICAL) -> Path:
     """Transparent PNG with dark horizontal lines, laid over the picture."""
+    W, H = size
     if not dest.exists():
         ffmpeg("-f", "lavfi", "-i", f"color=black:s={W}x{H},format=rgba,"
                "geq=r=0:g=0:b=0:a='if(lt(mod(Y,6),2),95,if(lt(mod(Y,6),3),40,0))'",
@@ -123,11 +181,12 @@ def scanlines(dest: Path) -> Path:
     return dest
 
 
-def crt_filter() -> str:
+def crt_filter(size: tuple[int, int] = VERTICAL) -> str:
     """Old game on an old TV: chunky pixels, colour bleed, scanlines, glow.
 
     The picture stays flat: no barrel/lens warping, so edges and text stay straight.
     """
+    W, H = size
     return (
         f"[0:v]scale={W // 3}:{H // 3}:flags=bicubic,scale={W}:{H}:flags=neighbor,"
         "eq=saturation=1.2:contrast=1.06:brightness=0.02,"
@@ -143,7 +202,11 @@ def _esc(path: Path) -> str:
 
 def render(scenes: list[dict[str, Path | None]], times: list[tuple[float, float]],
            voice: Path, words: list[dict[str, Any]], music: Path | None,
-           work: Path, dest: Path, crt: bool = True, sfx: Path | None = None) -> Path:
+           work: Path, dest: Path, crt: bool = True, sfx: Path | None = None,
+           size: tuple[int, int] = VERTICAL, captions_on: bool = True,
+           music_volume: float | None = None) -> Path:
+    """Edit the scenes into one video. size (w, h): VERTICAL for Shorts, LANDSCAPE
+    for long-form (which gets calm sentence subtitles instead of word pops)."""
     work.mkdir(parents=True, exist_ok=True)
     total = times[-1][1]
 
@@ -151,27 +214,27 @@ def render(scenes: list[dict[str, Path | None]], times: list[tuple[float, float]
     for i, (scene, (start, end)) in enumerate(zip(scenes, times)):
         part = work / f"part_{i:02d}.mp4"
         if scene.get("clip"):
-            scene_from_clip(scene["clip"], end - start, part)
+            scene_from_clip(scene["clip"], end - start, part, size)
         else:
-            scene_from_image(scene["image"], end - start, part, i)
+            scene_from_image(scene["image"], end - start, part, i, size)
         parts.append(part)
     concat = work / "concat.txt"
     concat.write_text("".join(f"file '{p.resolve()}'\n" for p in parts))
     silent = work / "silent.mp4"
     ffmpeg("-f", "concat", "-safe", "0", "-i", str(concat), "-c", "copy", str(silent))
 
-    captions = write_captions(words, work / "captions.ass")
-    subs = f"ass='{_esc(captions)}':fontsdir='{_esc(config.FONT_FILE.parent)}'"
-    video = (crt_filter() + f";[crt]{subs}[v]") if crt else f"[0:v]{subs}[v]"
+    captions = write_captions(words, work / "captions.ass", size)
+    subs = f"ass='{_esc(captions)}':fontsdir='{_esc(config.FONT_FILE.parent)}'" if captions_on else "null"
+    video = (crt_filter(size) + f";[crt]{subs}[v]") if crt else f"[0:v]{subs}[v]"
 
-    inputs = ["-i", str(silent), "-loop", "1", "-i", str(scanlines(work / "scanlines.png")),
+    inputs = ["-i", str(silent), "-loop", "1", "-i", str(scanlines(work / "scanlines.png", size)),
               "-i", str(voice)]
     fade = f"afade=t=out:st={max(total - 1.2, 0):.2f}:d=1.2"
     # voice (input 2), then optional music and sound effects, mixed under the voice
     beds, labels = [], []
     if music:
         inputs += ["-stream_loop", "-1", "-i", str(music)]
-        beds.append(f"[{2 + len(beds) + 1}:a]aresample=48000,volume={config.MUSIC_VOLUME},afade=t=in:d=0.4[mu]")
+        beds.append(f"[{2 + len(beds) + 1}:a]aresample=48000,volume={config.MUSIC_VOLUME if music_volume is None else music_volume},afade=t=in:d=0.4[mu]")
         labels.append("[mu]")
     if sfx:
         inputs += ["-i", str(sfx)]

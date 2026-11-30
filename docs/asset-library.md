@@ -85,3 +85,40 @@ preview-render). Model en effort zijn ook te kiezen in het dashboard bij
 
 Een nieuw asset is één Sonnet-aanroep (geschat een paar cent) en ~2 s Blender voor de
 preview. Hergebruik kost niets. De tokens staan in `meta.json` onder stap `assets`.
+
+## Gedetailleerde 3D-modellen (fal.ai)
+
+Sinds 30-11-2026 kan een prop een echt 3D-model krijgen in plaats van losse
+blokjes. Dat gebeurt **één keer per asset-versie** en wordt daarna in elke
+video hergebruikt (`b2a/meshgen.py`):
+
+1. **Conceptbeeld** met `fal-ai/nano-banana-pro`: het object alleen, op wit, in
+   de late-90s console-stijl van het kanaal (vaste stijlzin in `meshgen.STYLE`).
+2. **Beeld naar 3D** met `tripo3d/p2/image-to-3d`, low-poly (3000 vlakken) met
+   textuur. Opgeslagen als `DATA_DIR/assets/meshes/prop-<naam>-v<versie>.glb`.
+3. **Blender** (`world.mesh_prop`) zet het model op de vloer, even hoog als de
+   prop die het vervangt, en geeft het dezelfde vlakke retro-belichting als de
+   rest. De textuur wordt verkleind tot 256 px zonder filtering (pixelig).
+
+Wat een model krijgt:
+- Elke **nieuwe prop** die Claude maakt, behalve props die bewegen (die houden
+  hun onderdelen). De blokjesversie blijft als reserve.
+- **Ingebouwde meubels** via de knop "Detailed models for the built-in
+  furniture" of "Make 3D model" per prop: desk, bookshelf, chair, bed,
+  briefcase, tree, house. Ook de ingebouwde sets (studeerkamer, slaapkamer,
+  stad, weide) gebruiken die modellen dan. "Back to built-in" zet de code-
+  versie terug. "Rebuild now" maakt een nieuw model, met je notitie erbij.
+- **Sets** mogen nu ook bibliotheek-props plaatsen (max. 24), zodat een
+  nieuwe set vol gedetailleerde spullen kan staan.
+
+De vaste personages (youth, philosopher) blijven zoals ze zijn.
+
+Vergelijking (30-11-2026, bureau): Tripo P2 hield alles (boeken, rollen,
+inktpot, kaars) in 0,7 MB; Hunyuan 3.6 liet de kaars weg en gaf 2,4 MB.
+Rendertijd bleef gelijk (~2 s per frame-test).
+
+Instellingen: `FAL_KEY` (nodig; zonder sleutel gewoon blokjes),
+`MESH_ASSETS=0` (uit), `MESH_IMAGE_MODEL`, `MESH_3D_MODEL` (ook
+`hunyuan-3d/v3.6/image-to-3d` of `fal-ai/trellis-2`), `MESH_FACES`,
+`MESH_TEXTURE`. Kosten (geschat): ~$0,15 voor het beeld plus de 3D-stap,
+samen ongeveer $0,20 tot $0,50 per prop, eenmalig.

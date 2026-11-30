@@ -60,7 +60,9 @@ def speech_beats(words: list[dict[str, Any]], start: float, end: float) -> list[
 
 
 def make_visuals(script: dict[str, Any], times: list[tuple[float, float]],
-                 out_dir: Path, words: list[dict[str, Any]] | None = None) -> list[dict[str, Path | None]]:
+                 out_dir: Path, words: list[dict[str, Any]] | None = None,
+                 res: tuple[int, int] | None = None) -> list[dict[str, Path | None]]:
+    """res: Blender render size, e.g. (640, 360) for long-form; None = the vertical default."""
     scenes = script["scenes"]
     # generated characters, props and sets from the asset library (rebuilt
     # first when marked for rebuild); their recipes travel inside the stage
@@ -73,6 +75,8 @@ def make_visuals(script: dict[str, Any], times: list[tuple[float, float]],
         if own:
             stage["assets"] = own
         stage["seed"] = i      # same action in another shot gets other key poses
+        if res:
+            stage["res"] = list(res)
         if words:
             stage["beats"] = speech_beats(words, *times[i])
         clip = render_stage(stage, times[i][1] - times[i][0], out_dir / f"scene_{i:02d}.mp4")

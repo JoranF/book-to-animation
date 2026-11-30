@@ -113,3 +113,20 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   bij het maken van een Short: de 3D-regie vraagt tot 32k tokens, en de Anthropic SDK
   weigert dan een gewone (niet-streamende) aanroep. `b2a/llm.py` streamt nu altijd
   (`messages.stream` + `get_final_message`), voor alle Claude-stappen.
+
+## 30-11-2026: lange video's in delen
+
+- Onderzoek naar lange psychologie/filosofie-kanalen (Pursuit of Wonder, Jung
+  Thoughts, Academy of Ideas) en wat kijkers vasthoudt; zie [long-form.md](long-form.md).
+- Nieuw: `/longs`, outline -> delen -> eindvideo in 16:9, elke stap eerst door
+  een editor-model (Fable 5.2) en dan door Joran goedgekeurd; redo per deel.
+
+## 30-11-2026: gedetailleerde 3D-props via fal.ai
+
+- Joran: decor en wereld veel gedetailleerder, via beeld → 3D met fal.ai →
+  Blender; "gebruik een beter beeldmodel". Getest: nano-banana-pro (gekozen,
+  schoonste silhouet), nano-banana-2.1, gpt-image-2 (faalde bij provider);
+  3D: Tripo P2 (gekozen) tegen Hunyuan 3.6.
+- Nieuw `b2a/meshgen.py`, modellen in de asset-bibliotheek (eenmalig gemaakt,
+  hergebruikt), ingebouwde meubels upgradebaar, sets mogen bibliotheek-props
+  plaatsen. Zie [asset-library.md](asset-library.md). Nodig: `FAL_KEY` in Dokploy.
