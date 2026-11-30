@@ -241,3 +241,17 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
 - Nieuw `b2a/meshgen.py`, modellen in de asset-bibliotheek (eenmalig gemaakt,
   hergebruikt), ingebouwde meubels upgradebaar, sets mogen bibliotheek-props
   plaatsen. Zie [asset-library.md](asset-library.md). Nodig: `FAL_KEY` in Dokploy.
+
+## 30-11-2026: Remotion-overlay als A/B-test
+
+- Joran: "zijn animaties met Remotion en Three.js beter dan Blender?" Antwoord:
+  niet voor de 3D (onze belichting, hoekige look en CRT vragen echte rendering),
+  wel voor tekst en layout. Joran: "sure" op een hybride proef.
+- Nieuw: `b2a/overlay.py` + `remotion/` (React-compositie `Short`). FFmpeg maakt
+  de montage zonder captions, Remotion tekent captions woord voor woord, een
+  hook-kaart, sprekerlabels, een voortgangsbalk en "PART 1/2" erover. Valt terug
+  op de FFmpeg-captions als Remotion faalt.
+- Standaard **uit** (`OVERLAY_MODE=ffmpeg`); in het dashboard aan te zetten als
+  `remotion` of `ab` (50/50). `meta.json` krijgt `overlay`, `learn.py` groepeert erop.
+- Dockerfile: Node 22, Chrome-bibliotheken, `npm ci` + `npx remotion browser ensure`.
+  Zie [remotion-overlay.md](remotion-overlay.md).

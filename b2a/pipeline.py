@@ -10,7 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import abtest, config, llm, plan as plan_mod, render, script as script_mod, sfx, trends, visuals, voice as voice_mod
+from . import abtest, config, llm, overlay as overlay_mod, plan as plan_mod, render, script as script_mod, sfx, trends, visuals, voice as voice_mod
 
 
 def shorts_dir() -> Path:
@@ -166,8 +166,21 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
     effects, sfx_used = sfx.make_track(shot_script, times, total, job / "sfx.wav", short_id, words)
 
     progress("render")
-    video = render.render(scenes, times, voice, words, music, job / "work", job / "short.mp4",
-                          sfx=effects, style=art_style)
+    if not state.get("overlay"):               # A/B test: FFmpeg captions vs Remotion overlay (overlay.py)
+        state["overlay"] = overlay_mod.choose(earlier)
+        _save(job / "state.json", state)
+    used_overlay, overlay_error = state["overlay"], None
+    if used_overlay == "remotion":
+        try:
+            base = render.render(scenes, times, voice, words, music, job / "work", job / "work" / "base.mp4",
+                                 sfx=effects, style=art_style, captions_on=False)
+            video = overlay_mod.render(base, overlay_mod.props(script, words, line_times, total, episode),
+                                       job / "work", job / "short.mp4")
+        except Exception as exc:  # noqa: BLE001 - never lose a Short over the overlay
+            used_overlay, overlay_error = "ffmpeg", str(exc)[-500:]
+    if used_overlay == "ffmpeg":
+        video = render.render(scenes, times, voice, words, music, job / "work", job / "short.mp4",
+                              sfx=effects, style=art_style)
     render.thumbnail(video, job / "thumb.jpg")
 
     meta = {
@@ -209,6 +222,8 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         "style": script.get("style"),
         "visuals": "blender",
         "art_style": art_style,     # A/B test: remaster vs classic (abtest.py)
+        "overlay": used_overlay,    # A/B test: ffmpeg captions vs remotion overlay (overlay.py)
+        "overlay_error": overlay_error,
         # creative choices, so the analytics loop can compare them later
         "music": music_info,
         "sfx": sorted(set(sfx_used)),
