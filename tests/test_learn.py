@@ -32,7 +32,7 @@ def test_notes_and_numbers_reach_the_script_prompt(monkeypatch, tmp_path):
     assert "Never open with a question" in text and "Results of our own" not in text     # 4 < MIN_POSTS
     short(tmp_path, "s4", views=5000, hook="the winner")
     text = script.load_learnings()
-    assert "Results of our own posted Shorts (5 Shorts" in text and '"the winner" (5000 views' in text
+    assert "Results of our own posted Shorts (5 Shorts" in text and '"the winner" / title "T s4" (5000 views' in text
     assert "By format:" in text
     perf = learn.performance(pipeline.list_shorts())
     assert perf["format"][0]["name"] == "dialogue" and perf["talk"][0]["name"] == "dialogue"
@@ -141,3 +141,18 @@ def test_zero_watch_percent_is_unknown(monkeypatch, tmp_path):
     perf = learn.performance(pipeline.list_shorts())
     assert perf["retention"]["posts"] == 0
     assert "viewers watch a median 0%" not in script.load_learnings()
+
+
+def test_hook_title_and_hashtags_are_compared(monkeypatch, tmp_path):
+    """The words around the video (hook line, title, hashtags) get their own numbers in the script prompt."""
+    monkeypatch.setattr(learn.config, "DATA_DIR", tmp_path)
+    for i in range(6):
+        q = i % 2 == 0
+        short(tmp_path, f"c{i}", views=1000 if q else 100, hook="Why do you never feel free?" if q else "Freedom is a choice",
+              title="Why you are not free?" if q else "On freedom", hashtags=["#shorts", "#philosophy", "#adler" if q else "#books"])
+    perf = learn.performance(pipeline.list_shorts())
+    assert perf["hook_kind"][0]["name"] == "question" and perf["hook_kind"][0]["vs_typical"] > 1
+    assert perf["tags"][0]["name"] == "#adler" and all(t["name"] != "#shorts" for t in perf["tags"])
+    text = script.load_learnings()
+    assert "Kind of hook line: question" in text and "Hashtags used on 2+ Shorts: #adler" in text
+    assert 'title "Why you are not free?"' in text

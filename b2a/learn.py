@@ -5,7 +5,8 @@ Three inputs, all kept in DATA_DIR:
   or ticked "also for future Shorts" when a Short is redone with feedback.
 - the numbers of posted Shorts (meta.json "analytics", reported by the dashboard every hour from
   Postiz and YouTube Analytics), compared per creative choice: format, hook type, length, how much of
-  it is dialogue, music mood, book. With YouTube connected on the dashboard they include retention:
+  it is dialogue, music mood, book, and the words around it: kind and length of the hook line and the
+  title, description length, number of hashtags and views per hashtag. With YouTube connected on the dashboard they include retention:
   average % watched, the share still watching after 3 s (the hook) and the drop-off points, which
   are traced back to the scene and the words spoken at that moment.
 - playbook.json: a short list of rules Claude writes from those numbers and notes once there are
@@ -142,6 +143,64 @@ def _talk(meta: dict[str, Any]) -> str:
     return "dialogue" if len(speakers - {"narrator"}) >= 2 else "mostly narrator"
 
 
+def _words(text: Any) -> int:
+    return len(str(text or "").split())
+
+
+def _text_kind(text: Any) -> str | None:
+    """What kind of line a hook or title is: question, number, how/why, you-line or statement."""
+    t = str(text or "").strip()
+    if not t:
+        return None
+    low = t.lower()
+    if t.rstrip(" \"'").endswith("?"):
+        return "question"
+    if re.search(r"\d", t):
+        return "number"
+    if re.match(r"(how|why|what|waarom|hoe|wat)\b", low):
+        return "how/why"
+    if re.search(r"\b(you|your|je|jij|jouw)\b", low):
+        return "talks to 'you'"
+    return "statement"
+
+
+def _hook_length(m: dict[str, Any]) -> str | None:
+    n = _words(m.get("hook"))
+    return None if not n else "hook 1-6 words" if n <= 6 else "hook 7-12 words" if n <= 12 else "hook 13+ words"
+
+
+def _title_length(m: dict[str, Any]) -> str | None:
+    n = len(str(m.get("title") or "").strip())
+    return None if not n else "title under 35 chars" if n < 35 else "title 35-50 chars" if n <= 50 else "title over 50 chars"
+
+
+def _tags(m: dict[str, Any]) -> list[str]:
+    return [t for t in ("#" + str(x).strip().lstrip("#").lower() for x in m.get("hashtags") or [] if str(x).strip("# "))
+            if t != "#shorts"]
+
+
+def _tag_count(m: dict[str, Any]) -> str | None:
+    if not isinstance(m.get("hashtags"), list):
+        return None
+    n = len(_tags(m))
+    return "0-2 tags" if n <= 2 else "3-4 tags" if n <= 4 else "5+ tags"
+
+
+def _desc_length(m: dict[str, Any]) -> str | None:
+    n = len(str(m.get("description") or "").strip())
+    return None if not n else "description under 100 chars" if n < 100 else "description 100+ chars"
+
+
+def tag_results(rows: list[dict[str, Any]], views, typical: float, min_posts: int = 2) -> list[dict[str, Any]]:
+    """Views per hashtag (tags used on at least min_posts Shorts), best first."""
+    by: dict[str, list[float]] = {}
+    for m in rows:
+        for t in set(_tags(m)):
+            by.setdefault(t, []).append(views(m))
+    return sorted(({"name": t, "posts": len(v), "median_views": int(median(v)), "vs_typical": round(median(v) / typical, 2)}
+                   for t, v in by.items() if len(v) >= min_posts), key=lambda g: -g["median_views"])
+
+
 def performance(shorts: list[dict[str, Any]]) -> dict[str, Any]:
     """Views per creative choice, for the Shorts that have numbers."""
     rows = [m for m in shorts if isinstance((m.get("analytics") or {}).get("views"), (int, float))]
@@ -164,6 +223,7 @@ def performance(shorts: list[dict[str, Any]]) -> dict[str, Any]:
         return round(100 * ((a.get("likes") or 0) + 2 * (a.get("comments") or 0) + 3 * (a.get("shares") or 0)) / v, 1)
 
     pick = lambda m: {"id": m["id"], "hook": m.get("hook"), "title": m.get("title"), "views": int(views(m)),
+                      "hashtags": _tags(m)[:6],
                       "engagement": eng(m), "format": m.get("format"), "seconds": m.get("duration_seconds"),
                       "watched": _watched(m), "hold_3s": _num(m["analytics"].get("hold_3s"))}
     ranked = sorted(rows, key=views, reverse=True)
@@ -176,6 +236,14 @@ def performance(shorts: list[dict[str, Any]]) -> dict[str, Any]:
         "music": group(lambda m: (m.get("music") or {}).get("mood") if isinstance(m.get("music"), dict) else None),
         "book": group(lambda m: m.get("book")),
         "art_style": group(lambda m: m.get("art_style")),   # A/B test, see abtest.py
+        # the words around the video: hook line, title, description and hashtags
+        "hook_kind": group(lambda m: _text_kind(m.get("hook"))),
+        "hook_length": group(_hook_length),
+        "title_kind": group(lambda m: _text_kind(m.get("title"))),
+        "title_length": group(_title_length),
+        "description": group(_desc_length),
+        "tag_count": group(_tag_count),
+        "tags": tag_results(rows, views, typical),
         "best": [pick(m) for m in ranked[:5]],
         "worst": [pick(m) for m in ranked[-5:][::-1]] if len(ranked) > 5 else [],
         "retention": retention(rows),
@@ -223,6 +291,8 @@ def retention(rows: list[dict[str, Any]]) -> dict[str, Any]:
         "length": group(lambda m: _length(m.get("duration_seconds"))),
         "talk": group(_talk),
         "art_style": group(lambda m: m.get("art_style")),
+        "hook_kind": group(lambda m: _text_kind(m.get("hook"))),
+        "hook_length": group(_hook_length),
         "drops": drops[:10],
         "drops_by_scene": {k: {"drops": len(v), "lost": round(sum(v) / len(v), 1)} for k, v in scene_drops.items()},
         "held_best": [{"hook": m.get("hook"), "hold_3s": _num(m["analytics"]["hold_3s"])} for m in by_hold[:4]],
@@ -240,7 +310,8 @@ def _retention_text(ret: dict[str, Any]) -> list[str]:
              + (f" Half of the viewers are gone by {ret['half_gone_at']:.0f}s: land the key idea before then."
                 if ret.get("half_gone_at") else "")]
     for key, title in (("format", "Watched by format"), ("hook_type", "Watched by hook type"), ("length", "Watched by length"),
-                       ("talk", "Watched: dialogue vs narrator"), ("art_style", "Watched by art style")):
+                       ("talk", "Watched: dialogue vs narrator"), ("art_style", "Watched by art style"),
+                       ("hook_kind", "Watched by kind of hook line"), ("hook_length", "Watched by hook length")):
         groups = [g for g in ret.get(key) or [] if g["name"] != "?"]
         if len(groups) > 1:
             lines.append(f"{title}: " + ", ".join(
@@ -273,13 +344,25 @@ def _numbers_text(perf: dict[str, Any]) -> str:
         groups = [g for g in perf.get(key) or [] if g["name"] != "?"]
         if len(groups) > 1:
             lines.append(f"{title}: " + ", ".join(f"{g['name']} {g['vs_typical']}x ({g['posts']})" for g in groups))
+    copy = [(k, t) for k, t in (("hook_kind", "Kind of hook line"), ("hook_length", "Hook length"),
+                                 ("title_kind", "Kind of title"), ("title_length", "Title length"),
+                                 ("description", "Description length"), ("tag_count", "Number of hashtags"))
+            if len([g for g in perf.get(k) or [] if g["name"] != "?"]) > 1]
+    if copy or perf.get("tags"):
+        lines.append("The words around the video (hook line, title, description, hashtags):")
+        for key, title in copy:
+            lines.append(f"{title}: " + ", ".join(f"{g['name']} {g['vs_typical']}x ({g['posts']})"
+                                                  for g in perf[key] if g["name"] != "?"))
+        if len(perf.get("tags") or []) > 1:
+            lines.append("Hashtags used on 2+ Shorts: " + ", ".join(
+                f"{g['name']} {g['vs_typical']}x ({g['posts']})" for g in perf["tags"][:10]))
     lines += _retention_text(perf.get("retention") or {})
-    lines.append("Hooks that did best:\n" + "\n".join(
-        f"- \"{b['hook']}\" ({b['views']} views, {b['format']}, engagement {b['engagement']}%"
+    lines.append("Hooks and titles that did best:\n" + "\n".join(
+        f"- \"{b['hook']}\" / title \"{b.get('title') or ''}\" ({b['views']} views, {b['format']}, engagement {b['engagement']}%"
         + (f", watched {b['watched']:.0f}%" if b.get("watched") is not None else "") + ")" for b in perf["best"]))
     if perf.get("worst"):
-        lines.append("Hooks that did worst:\n" + "\n".join(
-            f"- \"{w['hook']}\" ({w['views']} views, {w['format']})" for w in perf["worst"]))
+        lines.append("Hooks and titles that did worst:\n" + "\n".join(
+            f"- \"{w['hook']}\" / title \"{w.get('title') or ''}\" ({w['views']} views, {w['format']})" for w in perf["worst"]))
     return "\n".join(lines)
 
 
@@ -287,10 +370,11 @@ def _numbers_text(perf: dict[str, Any]) -> str:
 
 PLAYBOOK_SYSTEM = """You coach the script writer of an animated YouTube Shorts / TikTok channel \
 about philosophy and psychology books (two recurring characters, a calm philosopher and an \
-impatient youth). From the channel's own numbers and the owner's notes, write at most 8 short, \
+impatient youth). From the channel's own numbers and the owner's notes, write at most 10 short, \
 concrete rules for the next scripts: what to do more, what to stop. Retention matters as much as \
 views: say how to open (the first 3 seconds), how long to make it and which kind of scene or line \
-makes viewers leave. Only claim what the numbers support; say "test" for weak signals (groups of 1 or 2). The owner's notes always win over the \
+makes viewers leave. Also cover the words around the video: the kind and length of the hook \
+line, the YouTube title, the description and which hashtags to use or drop. Only claim what the numbers support; say "test" for weak signals (groups of 1 or 2). The owner's notes always win over the \
 numbers. Return only the rules, one per line, each starting with "- "."""
 
 
@@ -312,7 +396,7 @@ def refresh_playbook(shorts: list[dict[str, Any]], force: bool = False) -> dict[
     text = llm.ask(PLAYBOOK_SYSTEM, [{"role": "user", "content":
                    f"{_numbers_text(perf)}\n\nThe owner's notes:\n{owner}"}], 4000,
                    model=config.ANALYSIS_MODEL, effort=config.ANALYSIS_EFFORT, step="playbook")
-    rules = [line.strip() for line in text.splitlines() if line.strip().startswith("- ")][:8]
+    rules = [line.strip() for line in text.splitlines() if line.strip().startswith("- ")][:10]
     if not rules:
         return None
     new = {"at": time.time(), "posts": perf["posts"], "rules": rules}
