@@ -9,8 +9,8 @@ import pytest
 from b2a import config, llm, longform, render, voice
 
 STAGE = {"set": "study",
-         "actors": [{"who": "youth", "pos": [-0.6, 0.5], "action": "talk"},
-                    {"who": "philosopher", "pos": [0.6, 0.5], "action": "nod"}],
+         "actors": [{"who": "nia", "pos": [-0.6, 0.5], "action": "talk"},
+                    {"who": "grey", "pos": [0.6, 0.5], "action": "nod"}],
          "camera": {"move": "static", "target": [0, 0, 1.0], "dist": 4.0, "height": 1.3}}
 
 
@@ -25,7 +25,7 @@ def outline(parts: int = 4) -> dict:
 
 
 def part_scenes(n: int = 10) -> dict:
-    speakers = ["narrator", "youth", "philosopher"]
+    speakers = ["narrator", "nia", "narrator"]     # the Enchiridion cast
     line = "This is a clear and simple line that the viewer hears once and gets."   # 14 words
     return {"scenes": [{"speaker": speakers[i % 3], "narration": line, "image": "the study"} for i in range(n)]}
 
@@ -48,7 +48,7 @@ class FakeClaude:
         if step in ("long_part", "long_part_fix"):
             return json.dumps(part_scenes())
         if step == "staging":
-            count = len(json.loads(re.search(r"\[.*\]", messages[-1]["content"], re.S).group(0)))
+            count = len(json.loads(messages[0]["content"].split("\n", 1)[1]))
             return json.dumps({"stages": [STAGE] * count})
         raise AssertionError(step)
 

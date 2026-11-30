@@ -32,7 +32,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import config, llm, music, render, script as script_mod, sfx, visuals, voice as voice_mod
+from . import cast as cast_mod, config, llm, music, render, script as script_mod, sfx, visuals, voice as voice_mod
 from .voice import strip_tags
 
 STAGE_CHUNK = 12        # scenes per staging call, so the JSON answer stays small
@@ -64,9 +64,10 @@ RULES = """What makes long animated explainer videos hold viewers (use all of it
 - The opening proves the title within 10 seconds with one concrete moment, then \
 says in 10 seconds why it matters to the viewer, then gives a one-line promise \
 of where the video goes. No greeting, no "in this video", no channel name.
-- One story carries the whole video: the youth lives a real, everyday problem \
-(the viewer's problem) and the philosopher guides him through one idea. Ideas \
-are shown happening in that story, not lectured.
+- One story carries the whole video: the main character lives a real, everyday \
+problem (the viewer's problem) and finds a way through it with one idea from \
+the book (helped by the guide of the cast, or by the narrator). Ideas are shown \
+happening in that story, not lectured.
 - Every part opens with why it matters now and ends with a teaser for the next \
 part (an open loop: a question, a hint at a twist). The last part ends warm \
 and closes every loop.
@@ -78,17 +79,17 @@ reveal for about two thirds into the video; end with 3 concrete things the \
 viewer can do this week and one question for the comments.
 - Plain spoken English at about 140 words per minute: short common words, \
 short sentences, "you". Explain every term in everyday words the first time.
-- Honest: say what the philosopher actually taught, in our own words. Never \
+- Honest: say what the author actually taught, in our own words. Never \
 invent a quote or put words in a real person's mouth; when you paraphrase, say \
 "he taught that..." not "he said ...". No wrong dates or facts. The \
-philosopher is a cartoon guide, not a therapist: no medical or diagnostic \
+characters are cartoon guides, not therapists: no medical or diagnostic \
 claims; when a topic touches mental health, keep it everyday and kind."""
 
 OUTLINE_SYSTEM = """You are the head writer of a YouTube channel that teaches \
 psychology and philosophy through animated stories of 10 to 20 minutes, in a \
-late-90s low-poly 3D game style. Recurring characters:
+late-90s low-poly 3D game style. The recurring cast of this book:
 {characters}
-There is also a narrator (storyteller voice). Others may appear without speaking.
+Others may appear without speaking.
 
 {rules}
 
@@ -98,7 +99,7 @@ Plan ONE video as an outline. Return ONLY JSON:
 "thumbnail_text": "2 to 4 words for the thumbnail",
 "promise": "what the viewer gets, one sentence",
 "idea": "the core idea in one plain sentence",
-"story": "the youth's situation and how it changes, 2 to 3 sentences",
+"story": "the main character's situation and how it changes, 2 to 3 sentences",
 "music_mood": "one of {moods}",
 "parts": [{{"title": "chapter title, 2 to 5 words", "seconds": 90-200,
   "purpose": "what this part does for the viewer",
@@ -113,22 +114,22 @@ open and hook (60 to 100 seconds)."""
 
 PART_SYSTEM = """You write one part of an animated YouTube story video (16:9, \
 10 to 20 minutes in total) that teaches psychology and philosophy. Late-90s \
-low-poly 3D game style. Characters:
+low-poly 3D game style. The recurring cast of this book:
 {characters}
-- "narrator": the storyteller voice, sets scenes and bridges time; warm, never preachy.
-Others may appear on screen but do not speak.
+The narrator sets scenes and bridges time; warm, never preachy. Others may \
+appear on screen but do not speak.
 
 {rules}
 
 Writing a part:
 - Follow the outline and this part's beats exactly; continue from where the \
-previous part stopped (same names, places, facts, what the youth already learned). \
+previous part stopped (same names, places, facts, what the main character already learned). \
 Do not repeat a point or a joke an earlier part already made.
 - About {words} words of spoken lines (+/- 15%). Tags do not count.
 - One scene = one shot, 5 to 12 seconds: 1 to 3 short sentences by ONE speaker. \
-A character line is at most 25 words. Mix: narrator for storytelling, the youth \
-and the philosopher talking to each other (he objects, jokes, gets it wrong; \
-the philosopher answers calmly, often with a question).
+A character line is at most 25 words. Mix: narrator for storytelling and the \
+characters talking (the main character objects, jokes, gets it wrong; a guide \
+answers calmly, often with a question).
 - "narration" is acted by a voice model: start a line with one delivery tag \
 when it helps ([sighs], [laughs], [whispers], [curious], [annoyed], [deadpan]) \
 and use [pause] before a line that must land. At most 2 tags per line.
@@ -138,7 +139,7 @@ name it plainly: it is built once and reused. Whoever speaks is in the picture \
 (the narrator speaks over any picture). Change the place or the shot often; \
 show ideas as simple pictures (a weight, a door, a path, a tower of papers).
 {position}
-Return ONLY JSON: {{"scenes": [{{"speaker": "narrator|philosopher|youth", "narration": "...", "image": "..."}}]}}"""
+Return ONLY JSON: {{"scenes": [{{"speaker": "{speakers}", "narration": "...", "image": "..."}}]}}"""
 
 REVIEW_SYSTEM = """You are the strict editor of an animated YouTube channel that \
 teaches psychology and philosophy. Nothing goes to the 3D render before you \
@@ -146,13 +147,13 @@ pass it, and a mistake you miss costs hours of rendering and the channel's \
 trust. Check what you get against the outline and everything before it.
 
 Look for, in this order:
-1. fact: wrong statements about the philosopher, the book, history or psychology; \
+1. fact: wrong statements about the author, the book, history or psychology; \
 an idea credited to the wrong person.
 2. quote: anything presented as a real quote that is not exact, or invented words \
 put in a real person's mouth.
 3. safety: medical or diagnostic claims, advice that could hurt someone.
 4. continuity: contradicts an earlier part (names, places, what happened, what \
-the youth already knows); a character in a place he cannot be.
+the main character already knows); a character in a place he cannot be.
 5. logic: a step missing, an argument that does not follow, a payoff that is not earned.
 6. clarity: a line a first-time viewer would not get when heard once (jargon, \
 unclear "it"/"that", sentences too long to say).
@@ -248,7 +249,7 @@ def create(book: str, topic: str, idea: str = "", minutes: int = 12, auto_approv
 # helpers
 
 def _characters(book: dict[str, Any]) -> str:
-    return "\n".join(f'- "{key}": {c["prompt"]}' for key, c in book["characters"].items())
+    return cast_mod.describe(book)
 
 
 def _add_usage(data: dict[str, Any], used: dict[str, Any]) -> None:
@@ -406,7 +407,7 @@ def write_part(data: dict[str, Any], index: int) -> dict[str, Any]:
     words = target_words(plan)
     count = len(outline["parts"])
     if index == 0:
-        position = "This is PART 1, the cold open: start in the middle of the youth's problem; follow the opening rules."
+        position = "This is PART 1, the cold open: start in the middle of the main character's problem; follow the opening rules."
     elif index == count - 1:
         position = (f"This is the LAST part ({index + 1} of {count}): pay off every open loop, then the "
                     f"lessons ({'; '.join(outline.get('lessons') or [])}) said simply, then the question for "
@@ -414,7 +415,8 @@ def write_part(data: dict[str, Any], index: int) -> dict[str, Any]:
     else:
         position = f"This is part {index + 1} of {count}. End on its teaser: {plan.get('teaser', '')}"
     system = PART_SYSTEM.format(characters=_characters(book), rules=RULES, words=words,
-                                kit=script_mod.KIT_SUMMARY, position=position)
+                                kit=script_mod.KIT_SUMMARY, position=position,
+                                speakers="|".join(cast_mod.speakers(book)))
     earlier = [p for p in data["parts"][:index] if p.get("script")]
     user = (f"Book: {book['title']} by {book.get('authors', '')}. About: {book['summary']}\n\n"
             f"The OUTLINE of the whole video:\n{_outline_text(outline)}\n\n")
@@ -438,7 +440,7 @@ def write_part(data: dict[str, Any], index: int) -> dict[str, Any]:
         for n, scene in enumerate(scenes, 1):
             if not isinstance(scene, dict) or not strip_tags(str(scene.get("narration") or "")):
                 raise ValueError(f"scene {n} is missing 'narration'")
-            if scene.get("speaker") not in config.SPEAKERS:
+            if scene.get("speaker") not in cast_mod.speakers(book):
                 scene["speaker"] = "narrator"
         spoken = _spoken(scenes)
         if not wlo <= spoken <= whi:
@@ -475,6 +477,7 @@ def review_part(data: dict[str, Any], index: int, script: dict[str, Any]) -> dic
 
 def stage(script: dict[str, Any], book: dict[str, Any], words: int, long_id: str, index: int) -> dict[str, Any]:
     """3D staging in chunks (one Claude call per STAGE_CHUNK scenes), then the usual checks."""
+    cast_mod.ensure_assets(book)         # the book's recurring characters exist and are locked
     scenes = script["scenes"]
     for start in range(0, len(scenes), STAGE_CHUNK):
         chunk = {"id": f"{long_id}-p{index + 1}", "scenes": scenes[start:start + STAGE_CHUNK]}
