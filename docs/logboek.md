@@ -289,3 +289,37 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   (`longlearn.auto_next`): start de volgende video als er niets in de maak is,
   kiest zelf het onderwerp (eerste: "Why you can't stop caring what people think").
   Zie [long-form.md](long-form.md).
+## 30-11-2026: derde beeldstijl `flat2d` (platte 2D-cartoon op 3D-sets)
+
+- Aanleiding: Joran deelde de prompt van de "narrated cartoon story"-kanalen (platte
+  2D-figuren op 3D-achtergronden, gemaakt met dure AI-video per shot). Wij bouwen de
+  look in Blender met onze eigen personages: `ART_STYLE=flat2d`.
+- Personages: één vlakke kleur per onderdeel, ronde vormen, stip-ogen, dikke zwarte
+  Freestyle-lijnen (alleen om personages). Sets: zelfde detail, glad, warmer daglicht,
+  scherptediepte. Geen CRT, wel warmere kleuren en een zacht vignet.
+- A/B-test nu met drie stijlen (`AB_STYLES`, standaard alle drie); de stijlen wisselen
+  elkaar af, de langst niet gebruikte eerst, zodat flat2d niet alle Shorts krijgt tot hij
+  bijgetrokken is. Dashboard: "only flat 2D cartoon".
+- Test: The Yellow House (zelfde script als de remaster-PoC), ~16,5 min render op 4
+  cores (~1,7x remaster). Bestanden in `/mnt/project-files/assets/flat2d-stijl/`.
+- Details: [stijl-flat2d.md](stijl-flat2d.md).
+
+## 30-11-2026: rijkere decors, concept-afbeeldingen en minder herhaling
+
+- Joran vond de achtergronden te simpel en zag te vaak dezelfde modellen. Nu: concept
+  eerst (beeldmodel via `CONCEPT_PROVIDER`, OpenAI of Gemini, uit zonder sleutel), dan
+  bouwt Claude dat na als set; sets mogen veel groter; 10 nieuwe kit-props; huizen, bomen,
+  props en grijze figuranten zijn per exemplaar anders; drukgebruikte sets krijgen een
+  hint om een andere plek te kiezen. Gedeelde meshes maken het bouwen van een scène ~20x
+  sneller. Details in [stijl-flat2d.md](stijl-flat2d.md).
+
+## 30-11-2026: flat2d met 2D-sprites en geschilderde achtergronden (fal.ai)
+
+- Joran: "use fal.ai", "also use 2d sprites now", achtergronden nog te vlak. fal.ai is
+  daarmee weer in gebruik (alleen met `FAL_KEY`).
+- Nieuw `b2a/sprites.py`: per personage één sheet met 8 poses, per prop (type + kleur)
+  één tekening, per set één geschilderde achtergrond; uitgeknipt en hergebruikt.
+  world.py tekent personages als 2D-kaartjes die naar de camera kijken, met de pose die
+  bij de actie past, en zet het schilderij achter de acteurs in plaats van het 3D-decor.
+- Pillow toegevoegd aan requirements. 5 nieuwe tests (`tests/test_sprites.py`).
+- Details: [stijl-flat2d.md](stijl-flat2d.md#2d-sprites-en-geschilderde-achtergronden-met-falai-30-11-2026-derde-ronde).

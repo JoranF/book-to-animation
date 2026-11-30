@@ -12,7 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from . import assets, config, music, stage as stage_mod
+from . import assets, config, music, sprites, stage as stage_mod
 
 FPS = 15  # keep in sync with world.FPS; low on purpose for the old-console feel
 
@@ -84,6 +84,11 @@ def make_visuals(script: dict[str, Any], times: list[tuple[float, float]],
             stage["res"] = list(res)
         if words:
             stage["beats"] = speech_beats(words, *times[i])
+        if (stage.get("art_style") or config.ART_STYLE) == "flat2d":
+            # 2D sprites + painted background (fal.ai, made once per character/place)
+            art = sprites.for_stage(stage, landscape=bool(res and res[0] > res[1]))
+            if art:
+                stage["sprites"] = art
         clip = render_stage(stage, times[i][1] - times[i][0], out_dir / f"scene_{i:02d}.mp4")
         return {"image": None, "clip": clip}
 

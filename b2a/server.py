@@ -348,7 +348,7 @@ def remove_note(note_id: str) -> dict[str, Any]:
 
 @app.get("/api/abtest", dependencies=[Depends(auth)])
 def get_abtest() -> dict[str, Any]:
-    """A/B test of the art style (remaster vs classic): the mode, the numbers per style and the verdict."""
+    """A/B test of the art style (remaster, classic, flat2d): the mode, the numbers per style and the verdict."""
     res = abtest.results(pipeline.list_shorts())
     res["next"] = abtest.choose(pipeline.list_shorts())
     return res
@@ -356,7 +356,7 @@ def get_abtest() -> dict[str, Any]:
 
 @app.put("/api/abtest", dependencies=[Depends(auth)])
 def put_abtest(body: dict[str, Any]) -> dict[str, Any]:
-    """{"mode": "auto" | "ab" | "remaster" | "classic"}"""
+    """{"mode": "auto" | "ab" | "remaster" | "classic" | "flat2d"}"""
     try:
         abtest.set_mode(str(body.get("mode")))
     except ValueError as exc:
@@ -637,9 +637,9 @@ video{width:100%;border-radius:8px;background:#000}small{color:#aaa}.job{padding
 <select name=voice id=voicemodel></select> <small id=voiceuse></small></div>
 <label>Clarity minimum (0 = check off) <input name=clarity_min type=number min=0 max=10></label>
 <button>Save models</button> <small id=modelmsg></small></form></details>
-<details id=abbox><summary>A/B tests: art style (remaster vs classic) and text overlay</summary>
+<details id=abbox><summary>A/B tests: art style (remaster, classic, flat 2D cartoon) and text overlay</summary>
 <small>Every new Short gets one style; YouTube/TikTok numbers decide which one wins. auto = 50/50 until both have enough Shorts with numbers, then the leader gets most Shorts and the other keeps being tested. ab = always 50/50.</small>
-<p><select id=abmode onchange="saveAb()"><option value=auto>auto (test, then favour the winner)</option><option value=ab>ab (always 50/50)</option><option value=remaster>only remaster</option><option value=classic>only classic</option></select> <small id=abnext></small></p>
+<p><select id=abmode onchange="saveAb()"><option value=auto>auto (test, then favour the winner)</option><option value=ab>ab (always take turns)</option><option value=remaster>only remaster</option><option value=classic>only classic</option><option value=flat2d>only flat 2D cartoon</option></select> <small id=abnext></small></p>
 <div id=abrows></div>
 <p>Text overlay: <select id=ovmode onchange="saveOv()"><option value=ffmpeg>ffmpeg captions (current)</option><option value=remotion>only Remotion</option><option value=ab>ab (50/50)</option></select> <small id=ovnext></small></p>
 <div id=ovrows></div></details>

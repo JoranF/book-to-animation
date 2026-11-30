@@ -29,9 +29,12 @@ ANALYSIS_EFFORT = os.environ.get("ANALYSIS_EFFORT", "medium")
 # once when a script needs them, then reused by every later Short.
 # Look of the 3D world: "remaster" (more polygons and detail, still visibly
 # faceted, painted materials, soft light; default since 2026-11-28) or
-# "classic" (the first, blockier low-poly look).
+# "classic" (the first, blockier low-poly look) or "flat2d" (flat 2D cartoon
+# characters with thick black outlines on the detailed 3D sets, soft daylight
+# and a blurred background; added 2026-11-30 as the third A/B style).
 ART_STYLE = os.environ.get("ART_STYLE", "remaster").strip().lower()
-REMASTER = ART_STYLE != "classic"
+REMASTER = ART_STYLE != "classic"     # flat2d builds its sets with the remaster detail
+FLAT2D = ART_STYLE == "flat2d"
 STYLE_WORDS = ("a detailed polygon 3D game style (visible flat-shaded polygons, more of them than late-90s games, hand-painted colours)"
                if REMASTER else "a late-90s low-poly game style")
 ASSET_MODEL = os.environ.get("ASSET_MODEL", "claude-fable-5-2")   # Fable 5.2: best 3D design (user choice 2026-11-28)

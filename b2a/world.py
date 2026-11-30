@@ -21,9 +21,18 @@ import bmesh  # noqa: I001  (bmesh only imports after bpy)
 from mathutils import Vector
 
 from . import config, motion
+from .sprites import PAINTED, prop_key
 
 FPS = 15                # low frame rate on purpose, like an old console
 REMASTER = config.REMASTER
+# "flat2d": the characters are flat 2D cartoons (one flat colour per part, no
+# shading, thick black outlines drawn by Freestyle, dot eyes) standing in the
+# detailed 3D sets, which get soft daylight, smooth shading and a shallow focus.
+FLAT2D = config.FLAT2D
+OUTLINE_PX = float(os.environ.get("FLAT2D_OUTLINE", "3.0"))   # line width at the render size (540 wide)
+FSTOP = float(os.environ.get("FLAT2D_FSTOP", "0.8"))          # lower = blurrier background
+CARTOON = "cartoon"     # collection of the parts that get outlines
+_cartoon = [False]      # True while a character (or a floating head) is being built
 # "remaster": rendered at half the final size with smooth edges, so the extra
 # detail survives; "classic": small and chunky, scaled up with hard pixels.
 RES = (540, 960) if REMASTER else (360, 640)
@@ -46,6 +55,32 @@ def rgb(hex_color: str) -> tuple[float, float, float]:
 
 
 _materials: dict[tuple, Any] = {}
+
+
+def flat_material(color: str, glow: float = 0.0):
+    """Flat 2D cartoon paint: exactly the colour, no light or shadow on it."""
+    key = ("flat", color, glow)
+    if key in _materials:
+        return _materials[key]
+    mat = bpy.data.materials.new(f"flat_{color}_{glow}")
+    mat.use_nodes = True
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    emission = nodes.new("ShaderNodeEmission")
+    emission.inputs["Color"].default_value = (*rgb(color), 1)
+    emission.inputs["Strength"].default_value = max(glow, 1.0)
+    links.new(emission.outputs["Emission"], out.inputs["Surface"])
+    _materials[key] = mat
+    return mat
+
+
+def _cartoon_collection():
+    coll = bpy.data.collections.get(CARTOON)
+    if coll is None:
+        coll = bpy.data.collections.new(CARTOON)
+        bpy.context.scene.collection.children.link(coll)
+    return coll
 
 
 def material(color: str, glow: float = 0.0, checker: str | None = None, tiles: float = 1.0):
@@ -164,10 +199,53 @@ def joint(name: str, loc=(0, 0, 0), parent=None):
     return obj
 
 
-def _chamfered_box(size) -> Any:
-    """A box with its edges cut off at an angle (one flat bevel), built at its
-    real size (scale 1) so the cut is even. Still flat shaded: every face shows."""
-    w, d, h = (max(abs(v), 1e-4) for v in size)
+_meshes: dict[tuple, Any] = {}   # shared mesh per primitive: a set has 1000+ parts, building each with bpy.ops is slow
+
+
+def _new_object(mesh) -> Any:
+    obj = bpy.data.objects.new("part", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    return obj
+
+
+def _shared(key: tuple, build: Callable[[], Any], smooth: bool = False) -> Any:
+    """A new object on a cached mesh. The mesh is made once (with `build`, which
+    returns a fresh mesh) and every later part with the same key reuses it; the
+    colour sits on the object, so parts of one shape can differ in colour."""
+    mesh = _meshes.get(key)
+    if mesh is None:
+        mesh = build()
+        if smooth:
+            for poly in mesh.polygons:
+                poly.use_smooth = True
+            try:
+                mesh.set_sharp_from_angle(angle=math.radians(40))
+            except (AttributeError, TypeError):
+                pass
+        mesh.materials.append(None)
+        _meshes[key] = mesh
+    obj = _new_object(mesh)
+    obj.material_slots[0].link = "OBJECT"
+    return obj
+
+
+def _paint(obj, mat) -> None:
+    if obj.material_slots:
+        obj.material_slots[0].material = mat
+    else:
+        obj.data.materials.append(mat)
+
+
+def _op_mesh(op: Callable[[], Any]) -> Any:
+    """Run a primitive operator once and keep only its mesh."""
+    op()
+    tmp = bpy.context.active_object
+    mesh = tmp.data
+    bpy.data.objects.remove(tmp, do_unlink=True)
+    return mesh
+
+
+def _chamfered_mesh(w: float, d: float, h: float) -> Any:
     mesh = bpy.data.meshes.new("box")
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
@@ -178,9 +256,14 @@ def _chamfered_box(size) -> Any:
         bmesh.ops.bevel(bm, geom=list(bm.edges), offset=bevel, segments=1, profile=0.5, affect="EDGES")
     bm.to_mesh(mesh)
     bm.free()
-    obj = bpy.data.objects.new("box", mesh)
-    bpy.context.scene.collection.objects.link(obj)
-    return obj
+    return mesh
+
+
+def _chamfered_box(size) -> Any:
+    """A box with its edges cut off at an angle (one flat bevel), built at its
+    real size (scale 1) so the cut is even. Still flat shaded: every face shows."""
+    w, d, h = (round(max(abs(v), 1e-4), 3) for v in size)
+    return _shared(("cbox", w, d, h), lambda: _chamfered_mesh(w, d, h))
 
 
 def shape(kind: str, color: str, size=(1, 1, 1), loc=(0, 0, 0), rot=(0, 0, 0), parent=None,
@@ -191,37 +274,70 @@ def shape(kind: str, color: str, size=(1, 1, 1), loc=(0, 0, 0), rot=(0, 0, 0), p
     Everything is flat shaded, so the polygons show. The remaster style uses
     more of them than classic: chamfered boxes, 8-sided tubes, 80-face balls.
     A tube with 4 sides or fewer keeps its shape (pyramids, roofs, flames)."""
-    obj = None
     big = REMASTER and max(abs(v) for v in size) > 3   # hills, the sun: a few more faces
+    toon = FLAT2D and _cartoon[0]
+    if toon and kind in ("tube", "ball", "head", "ring"):   # round, smooth outlines
+        return _toon_shape(kind, color, size, loc, rot, parent, glow, sides, top)
+    smooth = FLAT2D and not toon and kind in ("tube", "ball") and (sides > 4 or kind == "ball")
+    scaled = True
     if REMASTER and kind == "box":
         obj = _chamfered_box(size)
+        scaled = False
     elif kind == "box":
-        bpy.ops.mesh.primitive_cube_add(size=1)
+        obj = _shared(("box",), lambda: _op_mesh(lambda: bpy.ops.mesh.primitive_cube_add(size=1)))
     elif kind == "tube":      # cylinder or cone, `top` is the top radius ratio
         n = max(8, round(sides * 1.5)) if REMASTER and sides > 4 else sides
-        bpy.ops.mesh.primitive_cone_add(vertices=n, radius1=0.5, radius2=0.5 * top, depth=1)
-    elif kind == "ball":
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=(3 if big else 2) if REMASTER else 1, radius=0.5)
-    elif kind == "head":
-        bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=3 if big else 2, radius=0.5)
+        obj = _shared(("tube", n, round(top, 3), smooth), lambda: _op_mesh(
+            lambda: bpy.ops.mesh.primitive_cone_add(vertices=n, radius1=0.5, radius2=0.5 * top, depth=1)), smooth)
+    elif kind in ("ball", "head"):
+        sub = (3 if big else 2) if REMASTER or kind == "head" else 1
+        obj = _shared(("ball", sub, smooth), lambda: _op_mesh(
+            lambda: bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=sub, radius=0.5)), smooth)
     elif kind == "ring":
-        if REMASTER:
-            bpy.ops.mesh.primitive_torus_add(major_segments=12, minor_segments=4,
-                                             major_radius=0.5, minor_radius=0.09)
-        else:
-            bpy.ops.mesh.primitive_torus_add(major_segments=8, minor_segments=3,
-                                             major_radius=0.5, minor_radius=0.09)
+        seg = (12, 4) if REMASTER else (8, 3)
+        obj = _shared(("ring", seg), lambda: _op_mesh(lambda: bpy.ops.mesh.primitive_torus_add(
+            major_segments=seg[0], minor_segments=seg[1], major_radius=0.5, minor_radius=0.09)))
     elif kind == "plane":
-        bpy.ops.mesh.primitive_plane_add(size=1)
+        obj = _shared(("plane",), lambda: _op_mesh(lambda: bpy.ops.mesh.primitive_plane_add(size=1)))
     else:
         raise ValueError(kind)
-    if obj is None:
-        obj = bpy.context.active_object
+    if scaled:
         obj.scale = size
     obj.location = loc
     obj.rotation_euler = [math.radians(a) for a in rot]
-    obj.data.materials.append(material(color, glow, checker, tiles))
+    if toon:
+        _paint(obj, flat_material(color, glow))
+        _to_cartoon(obj)
+    else:
+        _paint(obj, material(color, glow, checker, tiles))
     obj.parent = parent
+    return obj
+
+
+def _to_cartoon(obj) -> None:
+    for coll in list(obj.users_collection):
+        coll.objects.unlink(obj)
+    _cartoon_collection().objects.link(obj)
+
+
+def _toon_shape(kind, color, size, loc, rot, parent, glow, sides, top):
+    """A character part for flat2d: many sides so the outline is round."""
+    if kind == "tube":
+        n = max(sides if sides <= 4 and top == 0 else 20, 3)
+        obj = _shared(("ttube", n, round(top, 3)), lambda: _op_mesh(
+            lambda: bpy.ops.mesh.primitive_cone_add(vertices=n, radius1=0.5, radius2=0.5 * top, depth=1)))
+    elif kind in ("ball", "head"):
+        obj = _shared(("tball",), lambda: _op_mesh(
+            lambda: bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=0.5)))
+    else:   # ring
+        obj = _shared(("tring",), lambda: _op_mesh(lambda: bpy.ops.mesh.primitive_torus_add(
+            major_segments=24, minor_segments=8, major_radius=0.5, minor_radius=0.09)))
+    obj.scale = size
+    obj.location = loc
+    obj.rotation_euler = [math.radians(a) for a in rot]
+    _paint(obj, flat_material(color, glow))
+    obj.parent = parent
+    _to_cartoon(obj)
     return obj
 
 
@@ -252,6 +368,32 @@ LOOKS: dict[str, dict[str, Any]] = {
                  mood="plain"),
 }
 
+def grey_look(pos) -> dict[str, Any]:
+    """A crowd extra: still the muted grey people, but each one with their own
+    build, hair, clothes and face, so a crowd never looks like copies."""
+    rng = random.Random(zlib.crc32(json.dumps([round(v, 2) for v in pos]).encode()))
+    look = dict(LOOKS["grey"])
+    greys = ("#8a8f98", "#7d8590", "#9aa0a8", "#6f7680", "#a3a7ad", "#8c8478", "#7a8794")
+    top = rng.choice(greys)
+    look.update(
+        scale=rng.uniform(0.86, 1.06), wide=rng.uniform(0.95, 1.3), head=rng.uniform(0.9, 1.12),
+        skin=_tint("#a9adb5", rng, 0.06), top=top, legs=rng.choice(greys), shoes=rng.choice(("#4a4e55", "#5a5e65", "#3d3f44")),
+        hair_style=rng.choice(("bald", "flat", "flat", "spikes", "bun")), hair=rng.choice(("#55595f", "#6b6f75", "#3f4247", "#80848a")),
+        mood=rng.choice(("plain", "plain", "angry", "smirk", "tired")))
+    look["shorts"] = look["legs"]
+    look["shoe_tip"] = look["shoes"]
+    if look["hair_style"] == "bald":
+        look["hair"] = None
+    roll = rng.random()
+    if roll < 0.25:
+        look["tie"] = rng.choice(("#5a5e65", "#70757d"))
+    elif roll < 0.45:
+        look.update(coat=True, shirt=rng.choice(greys))
+    elif roll < 0.6:
+        look["glasses"] = True
+    return look
+
+
 HEADS: dict[str, dict[str, Any]] = {
     "mom": dict(skin="#f0c2a2", hair="#7a3b1d", hair_style="bun", mood="sad"),
     "boss": dict(skin="#e3a987", hair="#2b2b2b", hair_style="flat", mood="angry", tie="#b02a37"),
@@ -261,6 +403,8 @@ HEADS: dict[str, dict[str, Any]] = {
 
 def build_face(head, look: dict[str, Any], r: float, mood: str) -> dict[str, Any]:
     """Eyes, brows and mouth stuck on the front of the head."""
+    if FLAT2D:
+        return build_face_flat(head, look, r, mood)
     if REMASTER:
         return build_face_remaster(head, look, r, mood)
     front = -r * 0.92
@@ -320,6 +464,34 @@ def build_face_remaster(head, look: dict[str, Any], r: float, mood: str) -> dict
     return parts
 
 
+def build_face_flat(head, look: dict[str, Any], r: float, mood: str) -> dict[str, Any]:
+    """Flat 2D cartoon face: two black dot eyes, short brow strokes, a dark mouth
+    line and a soft blush. Few parts, so it reads at a glance."""
+    front = -r * 0.93
+    parts: dict[str, Any] = {"brows": [], "eyes": []}
+    tilt_of = {"worried": 18, "sad": 22, "angry": -24, "smirk": -8, "tired": 10}
+    lid = {"tired": 0.6, "angry": 0.8, "smirk": 0.8}.get(mood, 1.0)
+    for side in (-1, 1):
+        x = side * r * 0.32
+        eye = shape("ball", "#141414", (r * 0.17, r * 0.12, r * 0.24 * lid), (x, front, r * 0.08), parent=head)
+        tilt = tilt_of.get(mood, 0) * side
+        brow = shape("box", "#141414", (r * 0.34, r * 0.08, r * 0.07),
+                     (x, front - r * 0.01, r * 0.46), rot=(0, tilt, 0), parent=head)
+        parts["eyes"].append(eye)
+        parts["brows"].append(brow)
+        shape("ball", "#f08c84", (r * 0.22, r * 0.06, r * 0.12), (side * r * 0.55, front + r * 0.1, -r * 0.18), parent=head)
+    happy = mood in ("happy", "calm", "smirk")
+    mouth_w = r * (0.42 if happy else 0.28)
+    parts["mouth"] = shape("box", "#3a1418", (mouth_w, r * 0.08, r * 0.08), (0, front + r * 0.02, -r * 0.4), parent=head)
+    corner = 0.07 if happy else (-0.06 if mood in ("sad", "worried", "angry") else 0.0)
+    if corner:
+        for side in (-1, 1):
+            shape("box", "#3a1418", (r * 0.12, r * 0.08, r * 0.07),
+                  (side * mouth_w * 0.58, front + r * 0.02, -r * 0.4 + r * corner),
+                  rot=(0, -side * (30 if corner > 0 else -30), 0), parent=head)
+    return parts
+
+
 def build_head(parent, look: dict[str, Any], r: float, mood: str, z: float = 0.0):
     neck = joint("neck", (0, 0, z), parent)
     head = shape("head", look["skin"], (r * 2, r * 2, r * 2.05), (0, 0, r * 0.9), parent=neck)
@@ -369,8 +541,18 @@ class Character:
 
     def __init__(self, kind: str, pos=(0.0, 0.0), face: float = 0.0, mood: str | None = None,
                  carry: str | None = None, look: dict[str, Any] | None = None):
+        if look is None and kind == "grey":
+            look = grey_look(pos)
         look = look or LOOKS[kind]
         self.kind, self.look = kind, look
+        _cartoon[0] = True
+        try:
+            self._build(kind, look, pos, face, mood, carry)
+        finally:
+            _cartoon[0] = False
+        self.rest()
+
+    def _build(self, kind, look, pos, face, mood, carry) -> None:
         s = look["scale"]
         self.s = s
         w = look["wide"]
@@ -414,7 +596,7 @@ class Character:
             shape("ball", look["top"], (0.15 * s, 0.15 * s, 0.15 * s), (0, 0, 0), parent=elbow)
             shape("tube", look["top"], (0.14 * s, 0.14 * s, arm - upper), (0, 0, -(arm - upper) / 2), parent=elbow, sides=5, top=1.1)
             hand = shape("ball", look["skin"], (0.16 * s, 0.16 * s, 0.16 * s), (0, 0, -(arm - upper) - 0.03 * s), parent=elbow)
-            if REMASTER:   # cuff and thumb
+            if REMASTER and not FLAT2D:   # cuff and thumb (flat2d: a plain cartoon hand)
                 shape("ring", look.get("stripe") or look["top"], (0.17 * s, 0.17 * s, 0.4 * s), (0, 0, -(arm - upper) + 0.04 * s), parent=elbow)
                 shape("ball", look["skin"], (0.07 * s, 0.07 * s, 0.09 * s), (-side * 0.05 * s, -0.05 * s, -(arm - upper) - 0.0 * s), parent=elbow)
             self.arms.append(shoulder)
@@ -438,7 +620,6 @@ class Character:
         if look.get("cane"):
             shape("tube", "#7a4a21", (0.04, 0.04, leg + torso_h * 0.75), (0.02, -0.04, -(arm - upper) - 0.02 + (leg + torso_h * 0.75) / 2 - (leg + torso_h * 0.75) + 0.12),
                   parent=self.elbows[1], sides=5)
-        self.rest()
 
     # pose helpers -----------------------------------------------------------
     def rest(self) -> None:
@@ -613,9 +794,13 @@ def prop_floating_head(p) -> Updater:
     x, y, z = p.get("pos", (0, 0, 2.4))
     size = p.get("size", 0.42)
     anchor = joint("float", (x, y, z))
-    neck, head, face = build_head(anchor, look, size, look["mood"])
-    if look.get("tie"):
-        shape("box", look["tie"], (size * 0.3, size * 0.15, size * 0.7), (0, -size * 0.2, -size * 0.55), parent=anchor)
+    _cartoon[0] = True
+    try:
+        neck, head, face = build_head(anchor, look, size, look["mood"])
+        if look.get("tie"):
+            shape("box", look["tie"], (size * 0.3, size * 0.15, size * 0.7), (0, -size * 0.2, -size * 0.55), parent=anchor)
+    finally:
+        _cartoon[0] = False
     phase = p.get("phase", x * 2.0)
 
     def update(t, T):
@@ -676,9 +861,9 @@ def prop_door(p) -> Updater:
     shape("box", "#6b4a2f", (0.95, 0.14, 1.9), (x, y, 0.95))
     panel = shape("box", color, (0.75, 0.06, 1.65), (x, y - 0.08, 0.9), glow=1.5)
     shape("ball", "#ffd23f", (0.09, 0.09, 0.09), (x + 0.27, y - 0.14, 0.9), glow=2)
-    emission = panel.data.materials[0].node_tree.nodes["Emission"]
-    panel.data.materials[0] = panel.data.materials[0].copy()
-    emission = panel.data.materials[0].node_tree.nodes["Emission"]
+    own = panel.material_slots[0].material.copy()   # its own glow, not shared with other doors
+    panel.material_slots[0].material = own
+    emission = own.node_tree.nodes["Emission"]
     phase = p.get("phase", 0.0)
 
     def update(t, T):
@@ -732,17 +917,41 @@ def prop_big_backpack(p) -> Updater | None:
 
 
 def prop_tree(p) -> Updater | None:
+    """A tree. Each copy differs (round, pine or tall poplar, size, greens),
+    unless "kind" pins it: "round", "pine", "poplar"."""
     x, y = p.get("pos", (0, 0))
     s = p.get("size", 1.0)
-    if REMASTER:   # rounded, layered crown on a tapering trunk with roots
-        shape("tube", "#7a4f26", (0.3 * s, 0.3 * s, 1.3 * s), (x, y, 0.65 * s), sides=6, top=0.6)
+    if REMASTER:
+        rng = _rng(p, "tree")
+        s *= rng.uniform(0.82, 1.22)
+        kind = p.get("kind") or rng.choice(("round", "round", "round", "pine", "poplar"))
+        snow = p.get("snow")
+        greens = [_tint(c, rng, 0.12) for c in ("#2f9e44", "#2b8a3e", "#37b24d", "#40c057")]
+        if p.get("color"):
+            greens = [_tint(p["color"], rng, 0.1) for _ in range(4)]
+        trunk = _tint("#7a4f26", rng, 0.1)
+        if kind == "pine":
+            shape("tube", trunk, (0.24 * s, 0.24 * s, 0.9 * s), (x, y, 0.45 * s), sides=6, top=0.7)
+            for i, (z, k) in enumerate(((1.0, 1.6), (1.75, 1.25), (2.4, 0.9), (2.95, 0.55))):
+                shape("tube", greens[i % 2], (k * s, k * s, 1.1 * s), (x, y, z * s), sides=9, top=0.0)
+                if snow:
+                    shape("tube", "#f4f8fb", (k * 0.7 * s, k * 0.7 * s, 0.45 * s), (x, y, (z + 0.36) * s), sides=9, top=0.0)
+            return None
+        if kind == "poplar":
+            shape("tube", trunk, (0.22 * s, 0.22 * s, 1.0 * s), (x, y, 0.5 * s), sides=6, top=0.7)
+            shape("ball", greens[0], (0.95 * s, 0.95 * s, 2.6 * s), (x, y, 2.1 * s))
+            shape("ball", greens[2], (0.7 * s, 0.7 * s, 1.6 * s), (x + 0.12 * s, y - 0.1 * s, 2.5 * s))
+            return None
+        shape("tube", trunk, (0.3 * s, 0.3 * s, 1.3 * s), (x, y, 0.65 * s), sides=6, top=0.6)
         for a in (0, 120, 240):
-            shape("ball", "#6b4422", (0.22 * s, 0.4 * s, 0.14 * s), (x + 0.16 * s * sin(math.radians(a)), y + 0.16 * s * cos(math.radians(a)), 0.04 * s),
+            shape("ball", _darker(trunk, 0.85), (0.22 * s, 0.4 * s, 0.14 * s), (x + 0.16 * s * sin(math.radians(a)), y + 0.16 * s * cos(math.radians(a)), 0.04 * s),
                   rot=(0, 0, -a), )
-        for dx, dy, dz, k, color in ((0, 0, 1.75, 1.25, "#2f9e44"), (-0.42, 0.1, 1.45, 0.85, "#2b8a3e"),
-                                     (0.45, -0.05, 1.5, 0.9, "#37b24d"), (0.1, -0.2, 2.25, 0.8, "#40c057"),
-                                     (-0.15, 0.3, 2.1, 0.75, "#2f9e44")):
-            shape("ball", color, (k * s, k * s, k * 0.9 * s), (x + dx * s, y + dy * s, dz * s))
+        blobs = [(0, 0, 1.75, 1.25), (-0.42, 0.1, 1.45, 0.85), (0.45, -0.05, 1.5, 0.9), (0.1, -0.2, 2.25, 0.8), (-0.15, 0.3, 2.1, 0.75)]
+        for i, (dx, dy, dz, k) in enumerate(blobs[:rng.randint(3, 5)]):
+            k *= rng.uniform(0.85, 1.15)
+            shape("ball", greens[i % 4], (k * s, k * s, k * 0.9 * s), (x + dx * s, y + dy * s, dz * s))
+            if snow and i in (0, 3):
+                shape("ball", "#f4f8fb", (k * 0.8 * s, k * 0.8 * s, k * 0.35 * s), (x + dx * s, y + dy * s, (dz + k * 0.32) * s))
         return None
     shape("tube", "#7a4f26", (0.25 * s, 0.25 * s, 0.9 * s), (x, y, 0.45 * s), sides=5)
     shape("tube", "#2f9e44", (1.3 * s, 1.3 * s, 1.3 * s), (x, y, 1.4 * s), sides=6, top=0.0)
@@ -750,28 +959,120 @@ def prop_tree(p) -> Updater | None:
     return None
 
 
+def _rng(p: dict[str, Any], salt: str) -> random.Random:
+    """Per-copy randomness: the same prop at another spot (or with its own
+    "variant" number) gets another look, but always the same look there."""
+    key = json.dumps([salt, p.get("pos"), p.get("variant")], sort_keys=True)
+    return random.Random(zlib.crc32(key.encode()))
+
+
+def _tint(hex_color: str, rng: random.Random, amount: float = 0.08) -> str:
+    """The colour, a little lighter or darker and a touch warmer or cooler."""
+    h = hex_color.lstrip("#")
+    k = 1 + rng.uniform(-amount, amount)
+    warm = rng.uniform(-amount, amount) * 40
+    vals = [int(h[i:i + 2], 16) for i in (0, 2, 4)]
+    vals = [vals[0] * k + warm, vals[1] * k + warm * 0.3, vals[2] * k - warm]
+    return "#" + "".join(f"{max(0, min(255, int(v))):02x}" for v in vals)
+
+
+def _window(x, y, z, w=0.55, h=0.62, glow=0.8, trim="#f8f4ea", shutters: str | None = None, box: str | None = None):
+    shape("box", "#8ecae6", (w, 0.06, h), (x, y, z), glow=glow)
+    shape("box", trim, (w + 0.12, 0.08, h + 0.12), (x, y + 0.02, z))
+    shape("box", trim, (0.05, 0.12, h), (x, y - 0.04, z))
+    shape("box", trim, (w + 0.04, 0.16, 0.08), (x, y - 0.06, z - h / 2 - 0.04))
+    if shutters:
+        for side in (-1, 1):
+            shape("box", shutters, (w * 0.42, 0.06, h + 0.06), (x + side * (w / 2 + w * 0.24), y - 0.02, z))
+    if box:
+        shape("box", "#7a5230", (w + 0.08, 0.2, 0.14), (x, y - 0.12, z - h / 2 - 0.14))
+        for i, dx in enumerate((-0.2, 0.0, 0.2)):
+            shape("ball", box[i % len(box)], (0.13, 0.13, 0.13), (x + dx * w / 0.6, y - 0.14, z - h / 2 - 0.04))
+
+
+def _prism(color: str, w: float, d: float, tall: float, loc, ridge_x: bool = True):
+    """A gable roof: a triangular prism, ridge along x (slopes face the camera)."""
+    mesh = bpy.data.meshes.new("roof")
+    hw, hd = w / 2, d / 2
+    verts = [(-hw, -hd, 0), (hw, -hd, 0), (hw, hd, 0), (-hw, hd, 0), (-hw, 0, tall), (hw, 0, tall)]
+    faces = [(0, 1, 5, 4), (2, 3, 4, 5), (0, 4, 3), (1, 2, 5), (0, 3, 2, 1)]
+    mesh.from_pydata(verts, [], faces)
+    mesh.update()
+    obj = bpy.data.objects.new("roof", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.location = loc
+    if not ridge_x:
+        obj.rotation_euler = (0, 0, math.radians(90))
+    obj.data.materials.append(material(color))
+    return obj
+
+
 def prop_house(p) -> Updater | None:
+    """A house. Every copy is built differently (width, storeys, roof, door,
+    windows, porch, chimney) unless "w", "h", "roof_style" pin it, so a street
+    is never a row of clones. The colour stays what the stage asks for."""
     x, y = p.get("pos", (0, 0))
+    rng = _rng(p, "house")
     color = p.get("color", "#f2e3c6")
-    w, h = p.get("w", 2.4), p.get("h", 2.6)
-    shape("box", color, (w, 2.0, h), (x, y, h / 2))
-    shape("tube", p.get("roof", "#c1440e"), (w * 1.5, 2.9, 1.2), (x, y, h + 0.6), rot=(0, 0, 45), sides=4, top=0.0)
-    shape("box", "#6b4a2f", (0.6, 0.06, 1.2), (x - w * 0.2, y - 1.01, 0.6))
-    shape("box", "#8ecae6", (0.6, 0.06, 0.6), (x + w * 0.22, y - 1.01, h * 0.62), glow=0.8)
-    if REMASTER:   # trim, a door frame and step, a chimney, a flower box
-        roof = p.get("roof", "#c1440e")
-        shape("box", "#f8f4ea", (0.72, 0.1, 0.72), (x + w * 0.22, y - 0.99, h * 0.62))
-        shape("box", "#f8f4ea", (0.05, 0.12, 0.6), (x + w * 0.22, y - 1.05, h * 0.62))
-        shape("box", "#f8f4ea", (0.6, 0.12, 0.05), (x + w * 0.22, y - 1.05, h * 0.62))
-        shape("box", "#7a5230", (0.68, 0.2, 0.14), (x + w * 0.22, y - 1.1, h * 0.62 - 0.36))
-        for dx in (-0.2, 0.0, 0.2):
-            shape("ball", ("#e63946", "#ffd23f", "#f78fb3")[int(dx * 10) % 3], (0.13, 0.13, 0.13), (x + w * 0.22 + dx, y - 1.12, h * 0.62 - 0.26))
-        shape("box", "#f8f4ea", (0.74, 0.1, 1.32), (x - w * 0.2, y - 0.99, 0.66))
-        shape("ball", "#ffd23f", (0.07, 0.07, 0.07), (x - w * 0.2 + 0.2, y - 1.06, 0.62))
-        shape("box", "#b9b2a3", (0.9, 0.4, 0.1), (x - w * 0.2, y - 1.2, 0.05))
-        shape("box", "#9a6a55", (0.36, 0.36, 1.1), (x + w * 0.28, y + 0.3, h + 0.75))
-        shape("box", "#6e4a3a", (0.44, 0.44, 0.1), (x + w * 0.28, y + 0.3, h + 1.32))
-        shape("box", _darker(roof), (w * 1.06, 2.1, 0.12), (x, y, h + 0.04))
+    roof = p.get("roof", "#c1440e")
+    if not REMASTER:
+        w, h = p.get("w", 2.4), p.get("h", 2.6)
+        shape("box", color, (w, 2.0, h), (x, y, h / 2))
+        shape("tube", roof, (w * 1.5, 2.9, 1.2), (x, y, h + 0.6), rot=(0, 0, 45), sides=4, top=0.0)
+        shape("box", "#6b4a2f", (0.6, 0.06, 1.2), (x - w * 0.2, y - 1.01, 0.6))
+        shape("box", "#8ecae6", (0.6, 0.06, 0.6), (x + w * 0.22, y - 1.01, h * 0.62), glow=0.8)
+        return None
+    w = p.get("w", rng.choice((2.2, 2.4, 2.7, 3.0, 3.3)))
+    floors = p.get("floors", rng.choice((1, 2, 2, 2, 3)))
+    h = p.get("h", 1.05 + 1.25 * floors + rng.uniform(-0.1, 0.15))
+    d = 2.0
+    style = p.get("roof_style", rng.choice(("gable", "gable", "hip", "flat", "steep")))
+    trim = p.get("trim", rng.choice(("#f8f4ea", "#f8f4ea", "#efe6d2", "#dfe7ee", "#4a4f57")))
+    shutters = rng.choice((None, None, _darker(color, 0.62), "#3d5a80", "#6b4a2f"))
+    flowers = rng.choice((None, ("#e63946", "#ffd23f", "#f78fb3"), ("#ffffff", "#9b8cf2", "#ffd23f")))
+    front = y - d / 2 - 0.01
+    shape("box", color, (w, d, h), (x, y, h / 2))
+    shape("box", _darker(color, 0.8), (w + 0.06, d + 0.06, 0.3), (x, y, 0.15))          # plinth
+    # roof
+    if style == "flat":
+        shape("box", _darker(color, 0.85), (w + 0.16, d + 0.16, 0.26), (x, y, h + 0.13))
+        shape("box", roof, (w - 0.1, d - 0.1, 0.06), (x, y, h + 0.24))
+    elif style == "hip":
+        shape("tube", roof, (w * 1.42, d * 1.42, 1.0), (x, y, h + 0.5), rot=(0, 0, 45), sides=4, top=0.0)
+    else:   # gable: a long prism, steep or normal
+        tall = 1.6 if style == "steep" else 1.05
+        _prism(roof, w + 0.3, d + 0.4, tall, (x, y, h))
+        shape("box", _darker(roof), (w + 0.34, d + 0.3, 0.12), (x, y, h + 0.04))
+    # chimney
+    if style != "flat" and rng.random() < 0.75:
+        cx = x + rng.choice((-1, 1)) * w * rng.uniform(0.18, 0.32)
+        brick = rng.choice(("#9a6a55", "#8a5a45", "#a37b5c"))
+        shape("box", brick, (0.36, 0.36, 1.3), (cx, y + 0.3, h + 0.85))
+        shape("box", _darker(brick, 0.75), (0.44, 0.44, 0.1), (cx, y + 0.3, h + 1.52))
+    # door (left, centre or right) with frame, step and knob
+    side = rng.choice((-1, 0, 1)) if w >= 2.6 else rng.choice((-1, 1))
+    door_x = x + side * w * 0.26
+    door_col = p.get("door", rng.choice(("#6b4a2f", "#8b2e2e", "#2f5d50", "#3d5a80", "#4a3426")))
+    shape("box", door_col, (0.6, 0.06, 1.2), (door_x, front, 0.6 + 0.12))
+    shape("box", trim, (0.74, 0.1, 1.32), (door_x, front + 0.02, 0.66 + 0.12))
+    shape("ball", "#ffd23f", (0.07, 0.07, 0.07), (door_x + 0.2, front - 0.06, 0.74))
+    shape("box", "#b9b2a3", (0.9, 0.4, 0.12), (door_x, front - 0.2, 0.06))
+    if rng.random() < 0.45:   # a little porch roof on two posts
+        shape("box", _darker(roof, 0.9), (1.2, 0.7, 0.1), (door_x, front - 0.35, 1.62))
+        for s2 in (-1, 1):
+            shape("tube", trim, (0.08, 0.08, 1.6), (door_x + s2 * 0.52, front - 0.62, 0.8), sides=8)
+    # windows: ground floor beside the door, a row on each upper floor
+    slots = [c for c in (-0.3, 0.0, 0.3) if abs(c - side * 0.26) > 0.2 and abs(c) * w < w / 2 - 0.4]
+    for c in slots:
+        _window(x + c * w, front, 1.05, trim=trim, shutters=shutters, box=flowers)
+    for f in range(1, floors):
+        n = 2 if w < 2.6 else 3
+        for i in range(n):
+            cx = x + (i - (n - 1) / 2) * (w / n)
+            _window(cx, front, 1.05 + f * 1.25, h=0.7, trim=trim, shutters=shutters,
+                    box=flowers if rng.random() < 0.3 else None)
+    if floors == 1 and rng.random() < 0.5:   # a round attic window in the gable
+        shape("ball", "#8ecae6", (0.36, 0.06, 0.36), (x, front, h + 0.3), glow=0.8)
     return None
 
 
@@ -857,6 +1158,181 @@ def prop_chair(p) -> Updater | None:
     return None
 
 
+# --- street and garden scenery (each copy a little different) ------------
+
+def _xyt(p):
+    pos = p.get("pos", (0, 0))
+    return pos[0], pos[1], p.get("turn", 0.0)
+
+
+def prop_fence(p) -> Updater | None:
+    """A picket fence, "length" metres along x (turn to rotate)."""
+    x, y, turn = _xyt(p)
+    rng = _rng(p, "fence")
+    color = p.get("color") or rng.choice(("#f8f4ea", "#f8f4ea", "#e9e2cf", "#8a5a3b", "#d9dde2"))
+    length = p.get("length", 3.0)
+    anchor = joint("fence", (x, y, 0))
+    deg(anchor, z=turn)
+    n = max(int(length / 0.22), 2)
+    for i in range(n):
+        px = -length / 2 + i * length / (n - 1)
+        hgt = 0.75 + (0.05 if i % 2 else 0)
+        shape("box", color, (0.1, 0.05, hgt), (px, 0, hgt / 2), parent=anchor)
+        shape("tube", color, (0.1, 0.05, 0.1), (px, 0, hgt + 0.03), sides=4, top=0.0, parent=anchor)
+    for z in (0.25, 0.58):
+        shape("box", _darker(color, 0.9), (length, 0.05, 0.08), (0, 0.04, z), parent=anchor)
+    if p.get("snow"):
+        shape("box", "#f4f8fb", (length, 0.12, 0.08), (0, 0, 0.86), parent=anchor)
+    return None
+
+
+def prop_hedge(p) -> Updater | None:
+    x, y, turn = _xyt(p)
+    rng = _rng(p, "hedge")
+    length = p.get("length", 2.5)
+    green = _tint(p.get("color", "#3f8f3a"), rng, 0.12)
+    anchor = joint("hedge", (x, y, 0))
+    deg(anchor, z=turn)
+    hgt = p.get("height", rng.uniform(0.7, 1.1))
+    shape("box", green, (length, 0.6, hgt), (0, 0, hgt / 2), parent=anchor)
+    for i in range(int(length / 0.5) + 1):
+        k = rng.uniform(0.45, 0.62)
+        shape("ball", _tint(green, rng, 0.08), (k, 0.62, k * 0.8), (-length / 2 + i * 0.5, 0, hgt), parent=anchor)
+    if p.get("snow"):
+        shape("ball", "#f4f8fb", (length + 0.2, 0.62, 0.3), (0, 0, hgt + 0.12), parent=anchor)
+    return None
+
+
+def prop_bush(p) -> Updater | None:
+    x, y, _ = _xyt(p)
+    rng = _rng(p, "bush")
+    s = p.get("size", 1.0) * rng.uniform(0.75, 1.25)
+    green = _tint(p.get("color", "#40a03a"), rng, 0.14)
+    for dx, dz, k in ((0, 0.35, 0.8), (-0.32, 0.28, 0.6), (0.34, 0.26, 0.62))[:rng.randint(2, 3)]:
+        shape("ball", _tint(green, rng, 0.06), (k * s, k * s, k * 0.85 * s), (x + dx * s, y, dz * s))
+    if rng.random() < 0.4 and not p.get("snow"):
+        for _ in range(4):
+            shape("ball", rng.choice(("#ffffff", "#f78fb3", "#ffd23f", "#e63946")), (0.1, 0.1, 0.1),
+                  (x + rng.uniform(-0.4, 0.4) * s, y - 0.3 * s, rng.uniform(0.3, 0.6) * s))
+    if p.get("snow"):
+        shape("ball", "#f4f8fb", (0.8 * s, 0.7 * s, 0.3 * s), (x, y, 0.62 * s))
+    return None
+
+
+def prop_mailbox(p) -> Updater | None:
+    x, y, turn = _xyt(p)
+    rng = _rng(p, "mailbox")
+    color = p.get("color") or rng.choice(("#c9302c", "#3d5a80", "#2f5d50", "#4a4f57"))
+    anchor = joint("mailbox", (x, y, 0))
+    deg(anchor, z=turn)
+    shape("box", "#6b4a2f", (0.08, 0.08, 1.0), (0, 0, 0.5), parent=anchor)
+    shape("box", color, (0.28, 0.5, 0.26), (0, 0, 1.1), parent=anchor)
+    shape("tube", color, (0.28, 0.5, 0.28), (0, 0, 1.23), rot=(90, 0, 0), sides=12, parent=anchor)
+    shape("box", "#ffd23f", (0.03, 0.04, 0.22), (0.16, 0.1, 1.32), parent=anchor)
+    if p.get("snow"):
+        shape("ball", "#f4f8fb", (0.36, 0.58, 0.16), (0, 0, 1.38), parent=anchor)
+    return None
+
+
+def prop_bench(p) -> Updater | None:
+    x, y, turn = _xyt(p)
+    rng = _rng(p, "bench")
+    wood = p.get("color") or rng.choice(("#a0522d", "#8a5a3b", "#3d6b4f", "#5a6b7a"))
+    anchor = joint("bench", (x, y, 0))
+    deg(anchor, z=turn)
+    for i in range(3):
+        shape("box", wood, (1.6, 0.12, 0.05), (0, -0.12 + i * 0.13, 0.45), parent=anchor)
+    for i in range(2):
+        shape("box", wood, (1.6, 0.04, 0.11), (0, 0.2, 0.62 + i * 0.16), parent=anchor)
+    for side in (-1, 1):
+        shape("box", "#2f3337", (0.06, 0.45, 0.45), (side * 0.7, 0, 0.22), parent=anchor)
+        shape("box", "#2f3337", (0.06, 0.05, 0.55), (side * 0.7, 0.22, 0.6), parent=anchor)
+    return None
+
+
+def prop_street_lamp(p) -> Updater | None:
+    x, y, _ = _xyt(p)
+    rng = _rng(p, "lamp")
+    glow = p.get("glow", 0.6)
+    metal = p.get("color") or rng.choice(("#2f3337", "#3a4a3f", "#3d3a4a"))
+    shape("tube", metal, (0.3, 0.3, 0.25), (x, y, 0.12), sides=10)
+    shape("tube", metal, (0.12, 0.12, 3.2), (x, y, 1.7), sides=10)
+    if rng.random() < 0.5:   # lantern
+        shape("tube", "#ffe8a3", (0.34, 0.34, 0.42), (x, y, 3.45), sides=6, top=1.25, glow=glow)
+        shape("tube", metal, (0.5, 0.5, 0.2), (x, y, 3.75), sides=6, top=0.0)
+    else:                    # globe
+        shape("ball", "#ffe8a3", (0.44, 0.44, 0.44), (x, y, 3.5), glow=glow)
+    return None
+
+
+def prop_car(p) -> Updater | None:
+    """A small rounded car, side on (turn 90 to face the camera)."""
+    x, y, turn = _xyt(p)
+    rng = _rng(p, "car")
+    color = p.get("color") or rng.choice(("#e63946", "#3d5a80", "#2a9d8f", "#f4a261", "#e9c46a", "#8d99ae"))
+    anchor = joint("car", (x, y, 0))
+    deg(anchor, z=turn)
+    shape("box", color, (2.6, 1.3, 0.62), (0, 0, 0.55), parent=anchor)
+    shape("box", color, (1.5, 1.2, 0.55), (-0.15, 0, 1.1), parent=anchor)
+    shape("box", "#bfe3f2", (1.38, 1.22, 0.4), (-0.15, 0, 1.12), glow=0.4, parent=anchor)
+    for side in (-1, 1):
+        for fx in (-0.85, 0.85):
+            shape("tube", "#222428", (0.5, 0.5, 0.24), (fx, side * 0.6, 0.27), rot=(90, 0, 0), sides=16, parent=anchor)
+            shape("tube", "#c9ced4", (0.24, 0.24, 0.26), (fx, side * 0.6, 0.27), rot=(90, 0, 0), sides=12, parent=anchor)
+    shape("ball", "#fff3b0", (0.16, 0.24, 0.16), (1.3, 0.4, 0.66), glow=0.8, parent=anchor)
+    shape("ball", "#fff3b0", (0.16, 0.24, 0.16), (1.3, -0.4, 0.66), glow=0.8, parent=anchor)
+    if p.get("snow"):
+        shape("ball", "#f4f8fb", (2.4, 1.4, 0.7), (-0.1, 0, 1.35), parent=anchor)
+        shape("ball", "#f4f8fb", (3.0, 1.6, 0.6), (0, 0, 0.3), parent=anchor)
+    return None
+
+
+def prop_bicycle(p) -> Updater | None:
+    x, y, turn = _xyt(p)
+    rng = _rng(p, "bike")
+    color = p.get("color") or rng.choice(("#e63946", "#2a9d8f", "#3d5a80", "#f4a261"))
+    anchor = joint("bike", (x, y, 0))
+    deg(anchor, z=turn)
+    for fx in (-0.5, 0.5):
+        shape("ring", "#222428", (0.66, 0.66, 0.66), (fx, 0, 0.33), rot=(90, 0, 0), parent=anchor)
+    shape("box", color, (1.0, 0.05, 0.05), (0, 0, 0.55), rot=(0, -8, 0), parent=anchor)
+    shape("box", color, (0.05, 0.05, 0.5), (-0.2, 0, 0.45), rot=(0, 20, 0), parent=anchor)
+    shape("box", color, (0.05, 0.05, 0.5), (0.42, 0, 0.5), rot=(0, -15, 0), parent=anchor)
+    shape("box", "#2f3337", (0.22, 0.1, 0.05), (-0.25, 0, 0.72), parent=anchor)
+    shape("box", "#2f3337", (0.05, 0.4, 0.04), (0.47, 0, 0.78), parent=anchor)
+    return None
+
+
+def prop_flower_pot(p) -> Updater | None:
+    x, y, _ = _xyt(p)
+    rng = _rng(p, "pot")
+    pot = rng.choice(("#c1652f", "#b5523b", "#8d99ae", "#e9c46a"))
+    s = p.get("size", 1.0) * rng.uniform(0.8, 1.2)
+    shape("tube", pot, (0.4 * s, 0.4 * s, 0.4 * s), (x, y, 0.2 * s), sides=12, top=1.25)
+    shape("ball", _tint("#3f8f3a", rng), (0.5 * s, 0.5 * s, 0.4 * s), (x, y, 0.48 * s))
+    for _ in range(3):
+        shape("ball", rng.choice(("#e63946", "#ffd23f", "#f78fb3", "#ffffff", "#9b8cf2")), (0.12 * s, 0.12 * s, 0.12 * s),
+              (x + rng.uniform(-0.15, 0.15) * s, y - 0.12 * s, (0.58 + rng.uniform(0, 0.1)) * s))
+    return None
+
+
+def prop_mountains(p) -> Updater | None:
+    """A far range of soft mountains, for the horizon (y 25-60)."""
+    x, y, _ = _xyt(p)
+    rng = _rng(p, "mountains")
+    base = p.get("color", "#8fb3c9")
+    snow = p.get("snow_caps", True)
+    for i in range(p.get("count", 5)):
+        k = rng.uniform(8, 16)
+        hgt = rng.uniform(5, 10)
+        mx = x + (i - 2) * 11 + rng.uniform(-3, 3)
+        my = y + rng.uniform(-3, 6)
+        shape("tube", _tint(base, rng, 0.08), (k, k * 0.7, hgt), (mx, my, hgt / 2 - 0.5), sides=7, top=0.12)
+        if snow:
+            shape("tube", "#f4f8fb", (k * 0.32, k * 0.24, hgt * 0.3), (mx, my, hgt * 0.86 - 0.5), sides=7, top=0.12)
+    return None
+
+
 PROPS: dict[str, Callable] = {
     "desk": prop_desk, "paper_tower": prop_paper_tower, "falling_paper": prop_falling_paper,
     "lamp": prop_lamp, "floating_head": prop_floating_head, "bookshelf": prop_bookshelf,
@@ -864,6 +1340,9 @@ PROPS: dict[str, Callable] = {
     "easel": prop_easel, "briefcase": prop_briefcase, "big_backpack": prop_big_backpack,
     "tree": prop_tree, "house": prop_house, "cloud": prop_cloud, "sun": prop_sun, "hill": prop_hill,
     "island": prop_island, "bed": prop_bed, "window": prop_window, "rug": prop_rug, "chair": prop_chair,
+    "fence": prop_fence, "hedge": prop_hedge, "bush": prop_bush, "mailbox": prop_mailbox, "bench": prop_bench,
+    "street_lamp": prop_street_lamp, "car": prop_car, "bicycle": prop_bicycle, "flower_pot": prop_flower_pot,
+    "mountains": prop_mountains,
 }
 KIT_PROPS = dict(PROPS)    # the code versions; PROPS also holds the library props of the current scene
 
@@ -920,7 +1399,8 @@ def library_set(recipe: dict[str, Any]) -> list[Updater]:
     if recipe.get("room"):
         room(recipe["room"]["floor"], recipe["room"]["floor2"], recipe["room"]["wall"])
     else:
-        ground(recipe["ground"]["color"], recipe["ground"].get("checker"))
+        ground(recipe["ground"]["color"], recipe["ground"].get("checker"),
+               scatter_on=recipe["ground"].get("scatter", True))
     build_parts(recipe.get("parts", []))
     updaters = []
     for spec in recipe.get("props", []):
@@ -1066,11 +1546,35 @@ def sky(top: str, sun_angle=(50, 0, 30), sun_color="#ffffff", sun_power=2.6) -> 
     sun.data.energy = sun_power
     sun.data.color = rgb(sun_color)
     sun.data.angle = math.radians(5) if REMASTER else 0
+    if FLAT2D:   # soft daylight: wide sun, warmer, a little brighter sky fill
+        _sky_gradient(world, top)
+        sun.data.angle = math.radians(12)
+        sun.data.color = tuple(min(1.0, c * k) for c, k in zip(rgb(sun_color), (1.0, 0.95, 0.84)))
+        world.node_tree.nodes["Background"].inputs["Strength"].default_value = 1.15
 
 
-def ground(color: str, checker: str | None = None, tiles: float = 0.5, size: float = 80) -> None:
+def _sky_gradient(world, top: str) -> None:
+    """flat2d: a painted sky, light and a bit warm at the horizon, the set's colour higher up."""
+    nodes, links = world.node_tree.nodes, world.node_tree.links
+    coord = nodes.new("ShaderNodeTexCoord")
+    sep = nodes.new("ShaderNodeSeparateXYZ")
+    links.new(coord.outputs["Generated"], sep.inputs[0])
+    ramp = nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = "EASE"
+    t = rgb(top)
+    horizon = tuple(min(1.0, c * 0.55 + 0.45 * w) for c, w in zip(t, (1.0, 0.93, 0.8)))
+    ramp.color_ramp.elements[0].position = 0.0
+    ramp.color_ramp.elements[0].color = (*horizon, 1)
+    ramp.color_ramp.elements[1].position = 0.45
+    ramp.color_ramp.elements[1].color = (*t, 1)
+    links.new(sep.outputs["Z"], ramp.inputs["Fac"])
+    links.new(ramp.outputs["Color"], world.node_tree.nodes["Background"].inputs["Color"])
+
+
+def ground(color: str, checker: str | None = None, tiles: float = 0.5, size: float = 80,
+           scatter_on: bool = True) -> None:
     shape("plane", color, (size, size, 1), (0, 0, 0), checker=checker, tiles=tiles)
-    if REMASTER:
+    if REMASTER and scatter_on:
         scatter(color)
 
 
@@ -1091,6 +1595,7 @@ def scatter(color: str, count: int = 90) -> None:
     same for the same ground, and never where the actors stand."""
     rng = random.Random(zlib.crc32(color.encode()))
     grass = _is_green(color)
+    snow = min(int(color.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4)) > 215   # snow: only soft lumps
     tuft = _darker(color, 0.78) if grass else "#5aa346"
     for _ in range(count):
         y = rng.uniform(-3, 16)
@@ -1098,6 +1603,10 @@ def scatter(color: str, count: int = 90) -> None:
         if abs(x) < 1.8 and -0.6 < y < 2.5 or abs(x) < 0.7 and y < 10:   # actors and paths
             continue
         roll = rng.random()
+        if snow:
+            k = rng.uniform(0.2, 0.5)
+            shape("ball", "#ffffff", (k, k * 0.9, k * 0.4), (x, y, k * 0.08))
+            continue
         if grass and roll < 0.6 or not grass and roll < 0.2:
             for i in range(3):
                 shape("tube", tuft, (0.1, 0.1, rng.uniform(0.24, 0.4)), (x + (i - 1) * 0.06, y + rng.uniform(-0.04, 0.04), 0.14),
@@ -1228,6 +1737,11 @@ def make_camera(spec: dict[str, Any], landscape: bool = False) -> Updater:
             cam.location = Vector((look.x + d * sin(rad), look.y - d * cos(rad), h))
         direction = look - cam.location
         cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+        if FLAT2D:   # shallow focus on what the camera looks at
+            cam.data.dof.focus_distance = max(direction.length, 0.5)
+    if FLAT2D:
+        cam.data.dof.use_dof = True
+        cam.data.dof.aperture_fstop = spec.get("fstop", FSTOP)
     return update
 
 
@@ -1349,11 +1863,285 @@ def _lifted(build, spec: dict[str, Any], lift: float) -> Updater | None:
     return updater
 
 
+
+# --- 2D sprites (flat2d with fal.ai pictures, see sprites.py) ----------------
+# Actors and story props are flat cut-out pictures on planes that always face
+# the camera; the set is a painted background plate behind them. Every picture
+# shows the same flat colours whatever the light (emission), like a cartoon.
+
+CHAR_HEIGHT = 1.65          # a character of scale 1, feet to the top of the head
+PLATE_BACK = float(os.environ.get("FLAT2D_PLATE_BACK", "12"))     # metres behind what the camera looks at
+PLATE_FSTOP = float(os.environ.get("FLAT2D_PLATE_FSTOP", "2.2"))  # a little blur, the painting stays readable
+_billboards: list[Any] = []
+
+
+def _sprite_material(path: str, shade: float = 1.0):
+    key = ("sprite", path, shade)
+    if key in _materials:
+        return _materials[key]
+    img = bpy.data.images.load(path, check_existing=True)
+    img.alpha_mode = "STRAIGHT"
+    mat = bpy.data.materials.new("sprite")
+    mat.use_nodes = True
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    nodes.clear()
+    tex = nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    tex.interpolation = "Linear"
+    tex.extension = "CLIP"
+    emit = nodes.new("ShaderNodeEmission")
+    emit.inputs["Strength"].default_value = shade
+    links.new(tex.outputs["Color"], emit.inputs["Color"])
+    clear = nodes.new("ShaderNodeBsdfTransparent")
+    mix = nodes.new("ShaderNodeMixShader")
+    links.new(tex.outputs["Alpha"], mix.inputs["Fac"])
+    links.new(clear.outputs["BSDF"], mix.inputs[1])
+    links.new(emit.outputs["Emission"], mix.inputs[2])
+    out = nodes.new("ShaderNodeOutputMaterial")
+    links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    try:
+        mat.surface_render_method = "BLENDED"
+    except AttributeError:
+        pass
+    _materials[key] = mat
+    return mat
+
+
+def _card_mesh(standing: bool) -> Any:
+    """A 1x1 picture card. Standing: bottom centre at the origin, facing -Y.
+    Not standing: centred, facing +Z (camera space, for the background)."""
+    mesh = bpy.data.meshes.new("card")
+    if standing:
+        verts = [(-0.5, 0, 0), (0.5, 0, 0), (0.5, 0, 1), (-0.5, 0, 1)]
+    else:
+        verts = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0)]
+    mesh.from_pydata(verts, [], [(0, 1, 2, 3)])
+    uv = mesh.uv_layers.new(name="uv")
+    for loop, (u, v) in zip(uv.data, [(0, 0), (1, 0), (1, 1), (0, 1)]):
+        loop.uv = (u, v)
+    return mesh
+
+
+def _card(standing: bool = True):
+    obj = _shared(("card", standing), lambda: _card_mesh(standing))
+    obj.visible_shadow = False
+    return obj
+
+
+def _blob(parent, width: float) -> Any:
+    """A soft dark oval on the ground under a sprite."""
+    key = ("blob",)
+    if key not in _materials:
+        mat = bpy.data.materials.new("blob")
+        mat.use_nodes = True
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        nodes.clear()
+        tex = nodes.new("ShaderNodeTexGradient")
+        tex.gradient_type = "SPHERICAL"
+        ramp = nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.elements[0].position = 0.0
+        ramp.color_ramp.elements[0].color = (0, 0, 0, 0)
+        ramp.color_ramp.elements[1].position = 0.6
+        ramp.color_ramp.elements[1].color = (0, 0, 0, 0.38)
+        coord = nodes.new("ShaderNodeTexCoord")
+        mapping = nodes.new("ShaderNodeMapping")
+        mapping.inputs["Location"].default_value = (0, 0, 0)
+        links.new(coord.outputs["Object"], mapping.inputs["Vector"])
+        mapping.inputs["Scale"].default_value = (2, 2, 2)
+        links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
+        links.new(tex.outputs["Fac"], ramp.inputs["Fac"])
+        emit = nodes.new("ShaderNodeEmission")
+        emit.inputs["Color"].default_value = (0, 0, 0, 1)
+        clear = nodes.new("ShaderNodeBsdfTransparent")
+        mix = nodes.new("ShaderNodeMixShader")
+        links.new(ramp.outputs["Alpha"], mix.inputs["Fac"])
+        links.new(clear.outputs["BSDF"], mix.inputs[1])
+        links.new(emit.outputs["Emission"], mix.inputs[2])
+        out = nodes.new("ShaderNodeOutputMaterial")
+        links.new(mix.outputs["Shader"], out.inputs["Surface"])
+        _materials[key] = mat
+    obj = _card(False)
+    _paint(obj, _materials[key])
+    obj.parent = parent
+    obj.location = (0, 0, 0.012)
+    obj.scale = (width, width * 0.38, 1)
+    return obj
+
+
+def _billboard(obj) -> None:
+    _billboards.append(obj)
+
+
+def _aim_billboards(cam) -> None:
+    """Every sprite turns around its upright axis to face the camera."""
+    for obj in _billboards:
+        con = obj.constraints.new("LOCKED_TRACK")
+        con.target = cam
+        con.track_axis = "TRACK_NEGATIVE_Y"
+        con.lock_axis = "LOCK_Z"
+    _billboards.clear()
+
+
+def _sign(v: float, dead: float = 0.0) -> int:
+    return 0 if abs(v) <= dead else (1 if v > 0 else -1)
+
+
+class SpriteActor:
+    """A character as 2D cut-out poses. Same stage data as Character."""
+
+    def __init__(self, entry: dict[str, Any], height: float, pos=(0.0, 0.0), face: float = 0.0):
+        self.entry, self.height = entry, height
+        self.pos = Vector((pos[0], pos[1], pos[2] if len(pos) > 2 else 0.0))
+        self.face = face
+        self.root = joint("sprite_root", self.pos)
+        self.card = _card(True)
+        self.card.parent = self.root
+        _billboard(self.card)
+        self.mats = {pose: _sprite_material(os.path.join(entry["dir"], info["file"]))
+                     for pose, info in entry["poses"].items()}
+        idle = entry["poses"]["idle"]
+        self.blob = _blob(self.root, height * idle["w"] / idle["h"] * 0.9)
+        self.dirs = entry.get("dirs") or {}
+        self.show("back" if abs(face) > 120 else "idle")
+
+    def show(self, pose: str, mirror: bool = False, lift: float = 0.0, squash: float = 1.0) -> None:
+        info = self.entry["poses"].get(pose) or self.entry["poses"]["idle"]
+        h = self.height * info.get("rel", 1.0)
+        w = h * info["w"] / info["h"]
+        _paint(self.card, self.mats.get(pose, self.mats["idle"]))
+        self.card.scale = (-w if mirror else w, 1, h * squash)
+        self.card.location = (0, 0, lift)
+
+    def facing(self) -> int:
+        """-1 when turned to the left of the screen, 1 to the right, 0 to us."""
+        return _sign(self.face, 12)
+
+    def front(self, pose: str) -> None:
+        """A front pose, mirrored so arms point the way the actor faces."""
+        want = self.facing()
+        have = self.dirs.get(pose, 0)
+        self.show(pose, mirror=bool(want and have and want != have))
+
+
+def _sprite_pose(q: dict[str, float]) -> tuple[str, int]:
+    """The sheet pose closest to a motion.py pose, and which arm does it
+    (-1 the actor's right arm = screen left when facing us, 1 the left arm)."""
+    best, arm_side = "idle", 0
+    for pre, side in (("r_", -1), ("l_", 1)):
+        fwd, out, elbow = q[pre + "fwd"], q[pre + "out"], max(q[pre + "elbow"], 0.0)
+        if fwd > 60 and elbow < 40:
+            return "point", side
+        if elbow > 120 and fwd > 25:
+            best, arm_side = "think", side
+        elif best == "idle" and (fwd > 22 or out > 30):
+            best, arm_side = "gesture", side
+    return best, arm_side
+
+
+def animate_sprite(actor: SpriteActor, spec: dict[str, Any], name: str, T: float, seed: int, mood: str,
+                   beats: list[float]) -> Updater:
+    talking = bool(spec.get("talking"))
+    offset = spec.get("offset", 0.0)
+    to = spec.get("to")
+
+    if name in LOCOMOTION:
+        speed = spec.get("speed", 1.0) * (0.55 if name == "trudge" else 1.0)
+        dx = (to[0] - actor.pos.x) if to else 0.0
+        dy = (to[1] - actor.pos.y) if to else 0.0
+        away = dy > 0 and abs(dy) > 1.5 * abs(dx)
+        toward = dy < 0 and abs(dy) > 1.5 * abs(dx)
+        side = _sign(dx, 0.05) or (actor.facing() or 1)
+
+        def update(t, T):
+            phase = (t + offset) * 6.0 * speed
+            bob = 0.035 * actor.height * abs(sin(phase))
+            if away:
+                actor.show("back", lift=bob)
+            elif toward:
+                actor.show("talk" if talking and abs(sin(t * 10.5)) > 0.5 else "idle", lift=bob)
+            else:
+                pose = "walk1" if sin(phase) > 0 else "walk2"
+                actor.show(pose, mirror=side != actor.entry.get("walk_dir", 1), lift=bob)
+            if to:
+                k = t / max(T, 0.01)
+                actor.root.location = actor.pos.lerp(Vector((to[0], to[1], actor.pos.z)), k)
+        return update
+
+    params = dict(spec)
+    if talking:
+        params["beats"] = beats
+
+    def update(t, T, cache={}):
+        if "track" not in cache:
+            cache["track"] = motion.track(spec.get("actions") or name, T, params, seed, mood)
+        tt = t + offset
+        breath = 1 + 0.008 * sin(tt * 2.6)
+        if abs(actor.face) > 120:
+            actor.show("back", squash=breath)
+            return
+        pose, arm_side = _sprite_pose(cache["track"].sample(tt))
+        if pose == "idle" and talking:
+            syllable = abs(sin(t * 10.5)) * (0.55 + 0.45 * abs(sin(t * 2.7)))
+            pose = "talk" if syllable > 0.42 else "idle"
+        want = actor.facing() or (arm_side if pose in ("point", "gesture") else 0)
+        have = actor.dirs.get(pose, 0)
+        actor.show(pose, mirror=bool(want and have and want != have), squash=breath,
+                   lift=0.01 * actor.height * abs(sin(tt * 5.2)) if talking else 0.0)
+    return update
+
+
+def sprite_prop(entry: dict[str, Any], spec: dict[str, Any]) -> None:
+    x, y = spec.get("pos", (0, 0))[:2]
+    root = joint("sprite_prop", (x, y, 0))
+    card = _card(True)
+    card.parent = root
+    _billboard(card)
+    _paint(card, _sprite_material(os.path.join(entry["dir"], entry["file"])))
+    h = float(spec.get("height") or entry.get("height") or 1.0) * float(spec.get("scale", 1.0))
+    w = h * entry["w"] / entry["h"]
+    card.scale = (w, 1, h)
+    _blob(root, w * 0.9)
+
+
+def make_plate(entry: dict[str, Any], res) -> Updater:
+    """The painted background, kept behind the actors and filling the frame.
+    Close shots see more of it up close (it grows as the camera gets nearer),
+    and it slides a little against camera moves, so it feels like a place."""
+    plate = _card(False)
+    _paint(plate, _sprite_material(os.path.join(entry["dir"], entry["file"])))
+    img = bpy.data.images.load(os.path.join(entry["dir"], entry["file"]), check_existing=True)
+    aspect = img.size[0] / max(img.size[1], 1)
+    start: dict[str, Any] = {}
+
+    def update(t, T):
+        cam = bpy.context.scene.camera
+        if cam is None:
+            return
+        bpy.context.view_layer.update()
+        focus = cam.data.dof.focus_distance if cam.data.dof.use_dof else 6.0
+        dist = focus + PLATE_BACK
+        frame_h = dist * cam.data.sensor_height / cam.data.lens
+        frame_w = frame_h * res[0] / res[1]
+        zoom = min(max((6.0 / max(focus, 0.5)) ** 0.5, 1.0), 1.8)
+        h = max(frame_h, frame_w / aspect) * 1.12 * zoom
+        w = h * aspect
+        loc = cam.matrix_world.translation
+        start.setdefault("x", loc.x)
+        spare_x, spare_y = (w - frame_w) / 2, (h - frame_h) / 2
+        slide = max(min(-(loc.x - start["x"]) * 0.35, spare_x), -spare_x)
+        up = spare_y * 0.55                      # show the lower part (the street, not the sky)
+        from mathutils import Matrix
+        plate.matrix_world = (cam.matrix_world @ Matrix.Translation((slide, up, -dist))
+                              @ Matrix.Diagonal((w, h, 1, 1)))
+    return update
+
+
 # --- scene ----------------------------------------------------------------
 
 def build_scene(stage: dict[str, Any]) -> list[Updater]:
     """Build one scene from its description and return its animation steps."""
     _materials.clear()
+    _meshes.clear()
     bpy.ops.wm.read_factory_settings(use_empty=True)
     updaters: list[Updater] = []
 
@@ -1366,7 +2154,12 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
     base_seed = int(stage.get("seed", 0)) ^ zlib.crc32(json.dumps(stage, sort_keys=True).encode())
     use_library_props(library)
     set_name = stage.get("set", "field")
-    if recipe("set", set_name):
+    _billboards.clear()
+    art = (stage.get("sprites") or {}) if FLAT2D else {}
+    plate = art.get("plate")
+    if plate:      # the painted background stands in for the whole 3D set
+        sky("#cfd8e3")
+    elif recipe("set", set_name):
         updaters.extend(library_set(recipe("set", set_name)))
     else:
         SETS[set_name](stage)
@@ -1374,6 +2167,11 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
     _keep_on_set(actors, set_name, recipe("set", set_name))
     spots = _actor_spots(actors)
     for spec in stage.get("props", []):
+        if plate and spec["type"] in PAINTED:
+            continue      # already in the painting (sky things) or flat on a floor there is none of
+        if prop_key(spec) in art.get("props", {}):
+            sprite_prop(art["props"][prop_key(spec)], spec)
+            continue
         build = PROPS[spec["type"]]        # library props are in PROPS too (use_library_props)
         own = build is not KIT_PROPS.get(spec["type"])
         spec, lift = _flat_pos(dict(spec), own)
@@ -1384,6 +2182,19 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
             updaters.append(updater)
     for index, spec in enumerate(actors):
         own = recipe("character", spec["who"]) if spec["who"] not in ("youth", "philosopher") else None
+        sprite = (art.get("characters") or {}).get(spec["who"])
+        if sprite:
+            pos = spec.get("pos", (0, 0))
+            if "variants" in sprite:       # crowd extras: a few different people
+                variants = sprite["variants"]
+                sprite = variants[zlib.crc32(json.dumps([round(v, 2) for v in pos]).encode()) % len(variants)]
+                scale = grey_look(pos)["scale"]
+            else:
+                scale = (character_look(own) if own else LOOKS.get(spec["who"], {})).get("scale", 1.0)
+            actor = SpriteActor(sprite, CHAR_HEIGHT * scale, pos, spec.get("face", 0.0))
+            updaters.append(animate_sprite(actor, spec, spec.get("action", "idle"), 0, base_seed + 7919 * index,
+                                           spec.get("mood") or "plain", stage.get("beats", [])))
+            continue
         char = Character(spec["who"], spec.get("pos", (0, 0)), spec.get("face", 0.0),
                          spec.get("mood"), spec.get("carry"), character_look(own) if own else None)
         name = spec.get("action", "idle")
@@ -1411,6 +2222,10 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
         updaters.append(animate)
     res = stage.get("res") or RES
     updaters.append(make_camera(stage.get("camera", {}), res[0] > res[1]))
+    _aim_billboards(bpy.context.scene.camera)
+    if plate:
+        bpy.context.scene.camera.data.dof.aperture_fstop = stage.get("camera", {}).get("fstop", PLATE_FSTOP)
+        updaters.append(make_plate(plate, res))
     return updaters
 
 
@@ -1433,12 +2248,46 @@ def setup_render(width: int = RES[0], height: int = RES[1]) -> None:
         scene.cycles.denoiser = "OPENIMAGEDENOISE"
         scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
         scene.cycles.denoising_prefilter = "FAST"
+    if FLAT2D:
+        scene.cycles.samples = 8          # the blurred background needs a few more
+        scene.cycles.transparent_max_bounces = 4
+        _freestyle(scene, width)
     scene.render.resolution_x, scene.render.resolution_y = width, height
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.use_persistent_data = True
     scene.view_settings.view_transform = "Standard"
     scene.render.threads_mode = "AUTO"
+
+
+def _freestyle(scene, width: int) -> None:
+    """Thick, clean black outlines around the cartoon characters only."""
+    scene.render.use_freestyle = True
+    scene.render.line_thickness_mode = "ABSOLUTE"
+    scene.render.line_thickness = 1.0
+    layer = scene.view_layers[0]
+    layer.use_freestyle = True
+    fs = layer.freestyle_settings
+    fs.mode = "EDITOR"
+    fs.crease_angle = math.radians(60)
+    for old in list(fs.linesets):
+        fs.linesets.remove(old)
+    ls = fs.linesets.new("outline")
+    ls.select_by_visibility = True
+    ls.visibility = "VISIBLE"
+    ls.select_by_edge_types = True
+    ls.select_silhouette = True
+    ls.select_border = True
+    ls.select_crease = False
+    ls.select_external_contour = True
+    ls.select_by_collection = True
+    ls.collection = _cartoon_collection()
+    style = ls.linestyle
+    style.color = (0.03, 0.03, 0.035)
+    style.thickness = OUTLINE_PX * width / 540
+    style.thickness_position = "CENTER"
+    style.caps = "ROUND"
+    style.chaining = "PLAIN"
 
 
 def render_scene(stage: dict[str, Any], seconds: float, out_dir: str, fps: int = FPS,

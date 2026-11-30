@@ -175,10 +175,17 @@ def _remaster(style: str | None) -> bool:
     return config.REMASTER if style is None else style != "classic"
 
 
+def _flat2d(style: str | None) -> bool:
+    return config.FLAT2D if style is None else style == "flat2d"
+
+
 def scanlines(dest: Path, style: str | None = None, size: tuple[int, int] = VERTICAL) -> Path:
     """Transparent PNG with dark horizontal lines, laid over the picture."""
     W, H = size
     if not dest.exists():
+        if _flat2d(style):   # clean cartoon picture: no scanlines (an empty layer)
+            ffmpeg("-f", "lavfi", "-i", f"color=black@0.0:s={W}x{H},format=rgba", "-frames:v", "1", str(dest))
+            return dest
         alpha = ("if(lt(mod(Y,6),2),55,if(lt(mod(Y,6),3),22,0))" if _remaster(style)
                  else "if(lt(mod(Y,6),2),95,if(lt(mod(Y,6),3),40,0))")
         ffmpeg("-f", "lavfi", "-i", f"color=black:s={W}x{H},format=rgba,"
@@ -195,6 +202,13 @@ def crt_filter(style: str | None = None, size: tuple[int, int] = VERTICAL) -> st
     colour bleed), so the extra detail stays visible.
     """
     W, H = size
+    if _flat2d(style):   # no CRT: a sharp upscale, warm saturated colours, a soft vignette
+        return (
+            f"[0:v]scale={W}:{H}:flags=lanczos,"
+            "eq=saturation=1.18:contrast=1.04:brightness=0.01,"
+            "colorbalance=rm=0.03:bm=-0.03:rh=0.02:bh=-0.02[px];"
+            "[px][1:v]overlay=0:0,vignette=angle=PI/7[crt]"
+        )
     if _remaster(style):   # a softer dose: finer pixels, lighter scanlines and colour bleed
         return (
             f"[0:v]scale={W // 2}:{H // 2}:flags=bicubic,scale={W}:{H}:flags=neighbor,"
@@ -243,7 +257,7 @@ def render(scenes: list[dict[str, Path | None]], times: list[tuple[float, float]
     subs = f"ass='{_esc(captions)}':fontsdir='{_esc(config.FONT_FILE.parent)}'" if captions_on else "null"
     video = (crt_filter(style, size) + f";[crt]{subs}[v]") if crt else f"[0:v]{subs}[v]"
 
-    look = "remaster" if _remaster(style) else "classic"
+    look = "flat2d" if _flat2d(style) else "remaster" if _remaster(style) else "classic"
     inputs = ["-i", str(silent), "-loop", "1", "-i", str(scanlines(work / f"scanlines-{look}-{size[0]}x{size[1]}.png", style, size)),
               "-i", str(voice)]
     fade = f"afade=t=out:st={max(total - 1.2, 0):.2f}:d=1.2"

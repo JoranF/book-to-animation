@@ -221,7 +221,7 @@ def make_short(book_slug: str, topic: str = "", idea: str = "", short_id: str | 
         "speakers": sorted({voice_mod.speaker_of(s, script) for s in script["scenes"]}),
         "style": script.get("style"),
         "visuals": "blender",
-        "art_style": art_style,     # A/B test: remaster vs classic (abtest.py)
+        "art_style": art_style,     # A/B test: remaster, classic or flat2d (abtest.py)
         "overlay": used_overlay,    # A/B test: ffmpeg captions vs remotion overlay (overlay.py)
         "overlay_error": overlay_error,
         # creative choices, so the analytics loop can compare them later

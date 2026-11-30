@@ -18,7 +18,8 @@ ACTIONS = ["idle", "walk", "trudge", "slump", "stop", "point", "point_viewer", "
 HEIGHTS = {"youth": 1.6, "philosopher": 1.2, "father": 1.7, "grey": 1.6}
 PROPS = ["desk", "paper_tower", "falling_paper", "lamp", "floating_head", "bookshelf", "fireplace",
          "door", "path", "easel", "briefcase", "big_backpack", "tree", "house", "cloud",
-         "sun", "hill", "island", "bed", "window", "rug", "chair"]
+         "sun", "hill", "island", "bed", "window", "rug", "chair",
+         "fence", "hedge", "bush", "mailbox", "bench", "street_lamp", "car", "bicycle", "flower_pot", "mountains"]
 CAMERA_MOVES = ["static", "push_in", "pull_back", "orbit", "rise", "track"]
 HEADS = ["mom", "boss", "stranger"]
 
@@ -48,7 +49,8 @@ SET, one of:
 ACTOR: {"who": "youth"|"philosopher"|"father"|"grey", "pos": [x, y], "face": degrees,
 "action": ACTION, "mood": "happy"|"calm"|"worried"|"sad"|"angry"|"tired"|"plain"}
 - "face": 0 looks at the camera, 90 looks right, -90 looks left, 180 looks away.
-- "grey" is a faceless-looking grey person for crowds and "other people".
+- "grey" is an ordinary passer-by for crowds and "other people" (muted clothes);
+  every grey extra gets its own hair, build and clothes, so a crowd is not clones.
 - optional "to": [x, y] (target for walk/trudge), "carry": "big_backpack",
   "offset": seconds (so a crowd does not move in sync).
 ACTION, one of: "idle", "walk", "trudge" (bent under a load), "slump" (collapses
@@ -76,7 +78,14 @@ PROP: {"type": TYPE, "pos": [x, y] or [x, y, z], ...}. TYPE, one of:
 - "bookshelf", "fireplace" (against the back wall, y about 4.15)
 - "door" ("color": "#rrggbb", glows), "path" ("from": [x, y], "to": [x, y]: a road on the ground)
 - "easel" (a painting appears on it), "briefcase", "big_backpack" (lying on the ground, "size")
-- "tree", "house" ("color", "roof"), "cloud" (pos [x, y, z] far away, e.g. [-5, 22, 7]), "sun", "hill"
+- "tree" (optional "kind": "round"|"pine"|"poplar", "snow": true), "house" ("color", "roof", optional
+  "floors" 1-3, "roof_style": "gable"|"hip"|"flat"|"steep"), "cloud" (pos [x, y, z] far away, e.g. [-5, 22, 7]), "sun", "hill"
+- street and garden: "fence" and "hedge" ("length" metres, "turn" degrees), "bush", "mailbox", "bench",
+  "street_lamp", "car" (side on; "turn" 90 faces the camera), "bicycle", "flower_pot",
+  "mountains" (far horizon, pos [x, 40]). Most take "color" and "snow": true.
+- Every copy of a house, tree, bush, fence, car... is built a little differently
+  (size, shape, details), so a street of houses is never a row of clones. Dress
+  outdoor places richly: fences, hedges, bushes, lamps, a bench, a parked car.
 
 Props stand on the floor, or on a desk with "z" 0.66. Nobody holds a prop and
 nothing hangs in the air (only floating_head, cloud, sun and window go up high).
