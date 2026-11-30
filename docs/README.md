@@ -24,6 +24,7 @@ het bijbehorende bestand aan en zet je een regel in het [logboek](logboek.md).
 | Weten welke personages, props en achtergronden er zijn, en ze laten (her)maken | [asset-library.md](asset-library.md) |
 | Welke cast en stijl elk boek heeft, en hoe scripts duidelijk blijven | [cast-en-duidelijkheid.md](cast-en-duidelijkheid.md) |
 | De beeldstijl (remaster vs. classic), wat er veranderd is, de rendertijd en de A/B-test tussen de twee | [stijl-remaster.md](stijl-remaster.md) |
+| De derde stijl: flat 2D cartoon (platte figuren met zwarte lijnen op de 3D-sets) en de A/B-test met drie stijlen | [stijl-flat2d.md](stijl-flat2d.md) |
 | De tekst-overlay met Remotion (captions, hook-kaart, sprekerlabels) en de A/B-test tegen de FFmpeg-captions | [remotion-overlay.md](remotion-overlay.md) |
 | Hele verhalen vertellen in een Short (story mode, meerdere shots per zin) en wat daarvoor nog moet | [verhaal-shorts.md](verhaal-shorts.md) |
 | Feedback geven op Shorts, leren van analytics, automatisch posten per account | [feedback-loop-en-autopost.md](feedback-loop-en-autopost.md) |
@@ -46,6 +47,8 @@ https://github.com/JoranF/stream-clipper/tree/main/docs
   assets ontwerpt Fable 5.2. Daarvoor late-jaren-90 low-poly;
   die kan terug met `ART_STYLE=classic`. Alleen eigen personages, geen bestaande
   game-IP. Beide stijlen draaien in een A/B-test. Zie [stijl-remaster.md](stijl-remaster.md).
+  Sinds 30-11-2026 doet een derde stijl mee: `flat2d` (platte 2D-cartoonfiguren met
+  dikke zwarte lijnen op de 3D-sets, wazige achtergrond, geen CRT). Zie [stijl-flat2d.md](stijl-flat2d.md).
 - **Taal van de video's:** Engels.
 - **Eén Short = één smal idee** uit één hoofdstuk (episodeplan van 45 afleveringen).
 - **Hoe:** Claude schrijft het script, ElevenLabs spreekt de stemmen in,

@@ -270,3 +270,18 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   JSON af was. `b2a/llm.py` vraagt nu bij een afgebroken antwoord opnieuw met
   het dubbele budget (16k → 32k → 64k, `MAX_TOKENS_CAP`) en faalt pas daarna.
   Geldt voor elke stap (script, check, staging, assets, long form).
+
+## 30-11-2026: derde beeldstijl `flat2d` (platte 2D-cartoon op 3D-sets)
+
+- Aanleiding: Joran deelde de prompt van de "narrated cartoon story"-kanalen (platte
+  2D-figuren op 3D-achtergronden, gemaakt met dure AI-video per shot). Wij bouwen de
+  look in Blender met onze eigen personages: `ART_STYLE=flat2d`.
+- Personages: één vlakke kleur per onderdeel, ronde vormen, stip-ogen, dikke zwarte
+  Freestyle-lijnen (alleen om personages). Sets: zelfde detail, glad, warmer daglicht,
+  scherptediepte. Geen CRT, wel warmere kleuren en een zacht vignet.
+- A/B-test nu met drie stijlen (`AB_STYLES`, standaard alle drie); de stijlen wisselen
+  elkaar af, de langst niet gebruikte eerst, zodat flat2d niet alle Shorts krijgt tot hij
+  bijgetrokken is. Dashboard: "only flat 2D cartoon".
+- Test: The Yellow House (zelfde script als de remaster-PoC), ~16,5 min render op 4
+  cores (~1,7x remaster). Bestanden in `/mnt/project-files/assets/flat2d-stijl/`.
+- Details: [stijl-flat2d.md](stijl-flat2d.md).

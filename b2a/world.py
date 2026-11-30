@@ -24,6 +24,14 @@ from . import config, motion
 
 FPS = 15                # low frame rate on purpose, like an old console
 REMASTER = config.REMASTER
+# "flat2d": the characters are flat 2D cartoons (one flat colour per part, no
+# shading, thick black outlines drawn by Freestyle, dot eyes) standing in the
+# detailed 3D sets, which get soft daylight, smooth shading and a shallow focus.
+FLAT2D = config.FLAT2D
+OUTLINE_PX = float(os.environ.get("FLAT2D_OUTLINE", "3.0"))   # line width at the render size (540 wide)
+FSTOP = float(os.environ.get("FLAT2D_FSTOP", "0.8"))          # lower = blurrier background
+CARTOON = "cartoon"     # collection of the parts that get outlines
+_cartoon = [False]      # True while a character (or a floating head) is being built
 # "remaster": rendered at half the final size with smooth edges, so the extra
 # detail survives; "classic": small and chunky, scaled up with hard pixels.
 RES = (540, 960) if REMASTER else (360, 640)
@@ -46,6 +54,32 @@ def rgb(hex_color: str) -> tuple[float, float, float]:
 
 
 _materials: dict[tuple, Any] = {}
+
+
+def flat_material(color: str, glow: float = 0.0):
+    """Flat 2D cartoon paint: exactly the colour, no light or shadow on it."""
+    key = ("flat", color, glow)
+    if key in _materials:
+        return _materials[key]
+    mat = bpy.data.materials.new(f"flat_{color}_{glow}")
+    mat.use_nodes = True
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    nodes.clear()
+    out = nodes.new("ShaderNodeOutputMaterial")
+    emission = nodes.new("ShaderNodeEmission")
+    emission.inputs["Color"].default_value = (*rgb(color), 1)
+    emission.inputs["Strength"].default_value = max(glow, 1.0)
+    links.new(emission.outputs["Emission"], out.inputs["Surface"])
+    _materials[key] = mat
+    return mat
+
+
+def _cartoon_collection():
+    coll = bpy.data.collections.get(CARTOON)
+    if coll is None:
+        coll = bpy.data.collections.new(CARTOON)
+        bpy.context.scene.collection.children.link(coll)
+    return coll
 
 
 def material(color: str, glow: float = 0.0, checker: str | None = None, tiles: float = 1.0):
@@ -193,6 +227,9 @@ def shape(kind: str, color: str, size=(1, 1, 1), loc=(0, 0, 0), rot=(0, 0, 0), p
     A tube with 4 sides or fewer keeps its shape (pyramids, roofs, flames)."""
     obj = None
     big = REMASTER and max(abs(v) for v in size) > 3   # hills, the sun: a few more faces
+    toon = FLAT2D and _cartoon[0]
+    if toon and kind in ("tube", "ball", "head", "ring"):   # round, smooth outlines
+        return _toon_shape(kind, color, size, loc, rot, parent, glow, sides, top)
     if REMASTER and kind == "box":
         obj = _chamfered_box(size)
     elif kind == "box":
@@ -220,8 +257,49 @@ def shape(kind: str, color: str, size=(1, 1, 1), loc=(0, 0, 0), rot=(0, 0, 0), p
         obj.scale = size
     obj.location = loc
     obj.rotation_euler = [math.radians(a) for a in rot]
-    obj.data.materials.append(material(color, glow, checker, tiles))
+    if toon:
+        obj.data.materials.append(flat_material(color, glow))
+        _to_cartoon(obj)
+    else:
+        obj.data.materials.append(material(color, glow, checker, tiles))
+        if FLAT2D and kind in ("tube", "ball") and (sides > 4 or kind == "ball"):
+            _smooth(obj)
     obj.parent = parent
+    return obj
+
+
+def _smooth(obj) -> None:
+    """flat2d sets: smooth curved surfaces, crisp edges where faces meet at an angle."""
+    for poly in obj.data.polygons:
+        poly.use_smooth = True
+    try:
+        obj.data.set_sharp_from_angle(angle=math.radians(40))
+    except (AttributeError, TypeError):
+        pass
+
+
+def _to_cartoon(obj) -> None:
+    for coll in list(obj.users_collection):
+        coll.objects.unlink(obj)
+    _cartoon_collection().objects.link(obj)
+
+
+def _toon_shape(kind, color, size, loc, rot, parent, glow, sides, top):
+    """A character part for flat2d: many sides so the outline is round."""
+    if kind == "tube":
+        n = sides if sides <= 4 and top == 0 else 20
+        bpy.ops.mesh.primitive_cone_add(vertices=max(n, 3), radius1=0.5, radius2=0.5 * top, depth=1)
+    elif kind in ("ball", "head"):
+        bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=0.5)
+    else:   # ring
+        bpy.ops.mesh.primitive_torus_add(major_segments=24, minor_segments=8, major_radius=0.5, minor_radius=0.09)
+    obj = bpy.context.active_object
+    obj.scale = size
+    obj.location = loc
+    obj.rotation_euler = [math.radians(a) for a in rot]
+    obj.data.materials.append(flat_material(color, glow))
+    obj.parent = parent
+    _to_cartoon(obj)
     return obj
 
 
@@ -261,6 +339,8 @@ HEADS: dict[str, dict[str, Any]] = {
 
 def build_face(head, look: dict[str, Any], r: float, mood: str) -> dict[str, Any]:
     """Eyes, brows and mouth stuck on the front of the head."""
+    if FLAT2D:
+        return build_face_flat(head, look, r, mood)
     if REMASTER:
         return build_face_remaster(head, look, r, mood)
     front = -r * 0.92
@@ -320,6 +400,34 @@ def build_face_remaster(head, look: dict[str, Any], r: float, mood: str) -> dict
     return parts
 
 
+def build_face_flat(head, look: dict[str, Any], r: float, mood: str) -> dict[str, Any]:
+    """Flat 2D cartoon face: two black dot eyes, short brow strokes, a dark mouth
+    line and a soft blush. Few parts, so it reads at a glance."""
+    front = -r * 0.93
+    parts: dict[str, Any] = {"brows": [], "eyes": []}
+    tilt_of = {"worried": 18, "sad": 22, "angry": -24, "smirk": -8, "tired": 10}
+    lid = {"tired": 0.6, "angry": 0.8, "smirk": 0.8}.get(mood, 1.0)
+    for side in (-1, 1):
+        x = side * r * 0.32
+        eye = shape("ball", "#141414", (r * 0.17, r * 0.12, r * 0.24 * lid), (x, front, r * 0.08), parent=head)
+        tilt = tilt_of.get(mood, 0) * side
+        brow = shape("box", "#141414", (r * 0.34, r * 0.08, r * 0.07),
+                     (x, front - r * 0.01, r * 0.46), rot=(0, tilt, 0), parent=head)
+        parts["eyes"].append(eye)
+        parts["brows"].append(brow)
+        shape("ball", "#f08c84", (r * 0.22, r * 0.06, r * 0.12), (side * r * 0.55, front + r * 0.1, -r * 0.18), parent=head)
+    happy = mood in ("happy", "calm", "smirk")
+    mouth_w = r * (0.42 if happy else 0.28)
+    parts["mouth"] = shape("box", "#3a1418", (mouth_w, r * 0.08, r * 0.08), (0, front + r * 0.02, -r * 0.4), parent=head)
+    corner = 0.07 if happy else (-0.06 if mood in ("sad", "worried", "angry") else 0.0)
+    if corner:
+        for side in (-1, 1):
+            shape("box", "#3a1418", (r * 0.12, r * 0.08, r * 0.07),
+                  (side * mouth_w * 0.58, front + r * 0.02, -r * 0.4 + r * corner),
+                  rot=(0, -side * (30 if corner > 0 else -30), 0), parent=head)
+    return parts
+
+
 def build_head(parent, look: dict[str, Any], r: float, mood: str, z: float = 0.0):
     neck = joint("neck", (0, 0, z), parent)
     head = shape("head", look["skin"], (r * 2, r * 2, r * 2.05), (0, 0, r * 0.9), parent=neck)
@@ -371,6 +479,14 @@ class Character:
                  carry: str | None = None, look: dict[str, Any] | None = None):
         look = look or LOOKS[kind]
         self.kind, self.look = kind, look
+        _cartoon[0] = True
+        try:
+            self._build(kind, look, pos, face, mood, carry)
+        finally:
+            _cartoon[0] = False
+        self.rest()
+
+    def _build(self, kind, look, pos, face, mood, carry) -> None:
         s = look["scale"]
         self.s = s
         w = look["wide"]
@@ -414,7 +530,7 @@ class Character:
             shape("ball", look["top"], (0.15 * s, 0.15 * s, 0.15 * s), (0, 0, 0), parent=elbow)
             shape("tube", look["top"], (0.14 * s, 0.14 * s, arm - upper), (0, 0, -(arm - upper) / 2), parent=elbow, sides=5, top=1.1)
             hand = shape("ball", look["skin"], (0.16 * s, 0.16 * s, 0.16 * s), (0, 0, -(arm - upper) - 0.03 * s), parent=elbow)
-            if REMASTER:   # cuff and thumb
+            if REMASTER and not FLAT2D:   # cuff and thumb (flat2d: a plain cartoon hand)
                 shape("ring", look.get("stripe") or look["top"], (0.17 * s, 0.17 * s, 0.4 * s), (0, 0, -(arm - upper) + 0.04 * s), parent=elbow)
                 shape("ball", look["skin"], (0.07 * s, 0.07 * s, 0.09 * s), (-side * 0.05 * s, -0.05 * s, -(arm - upper) - 0.0 * s), parent=elbow)
             self.arms.append(shoulder)
@@ -438,7 +554,6 @@ class Character:
         if look.get("cane"):
             shape("tube", "#7a4a21", (0.04, 0.04, leg + torso_h * 0.75), (0.02, -0.04, -(arm - upper) - 0.02 + (leg + torso_h * 0.75) / 2 - (leg + torso_h * 0.75) + 0.12),
                   parent=self.elbows[1], sides=5)
-        self.rest()
 
     # pose helpers -----------------------------------------------------------
     def rest(self) -> None:
@@ -613,9 +728,13 @@ def prop_floating_head(p) -> Updater:
     x, y, z = p.get("pos", (0, 0, 2.4))
     size = p.get("size", 0.42)
     anchor = joint("float", (x, y, z))
-    neck, head, face = build_head(anchor, look, size, look["mood"])
-    if look.get("tie"):
-        shape("box", look["tie"], (size * 0.3, size * 0.15, size * 0.7), (0, -size * 0.2, -size * 0.55), parent=anchor)
+    _cartoon[0] = True
+    try:
+        neck, head, face = build_head(anchor, look, size, look["mood"])
+        if look.get("tie"):
+            shape("box", look["tie"], (size * 0.3, size * 0.15, size * 0.7), (0, -size * 0.2, -size * 0.55), parent=anchor)
+    finally:
+        _cartoon[0] = False
     phase = p.get("phase", x * 2.0)
 
     def update(t, T):
@@ -1066,6 +1185,10 @@ def sky(top: str, sun_angle=(50, 0, 30), sun_color="#ffffff", sun_power=2.6) -> 
     sun.data.energy = sun_power
     sun.data.color = rgb(sun_color)
     sun.data.angle = math.radians(5) if REMASTER else 0
+    if FLAT2D:   # soft daylight: wide sun, warmer, a little brighter sky fill
+        sun.data.angle = math.radians(12)
+        sun.data.color = tuple(min(1.0, c * k) for c, k in zip(rgb(sun_color), (1.0, 0.95, 0.84)))
+        world.node_tree.nodes["Background"].inputs["Strength"].default_value = 1.15
 
 
 def ground(color: str, checker: str | None = None, tiles: float = 0.5, size: float = 80) -> None:
@@ -1228,6 +1351,11 @@ def make_camera(spec: dict[str, Any], landscape: bool = False) -> Updater:
             cam.location = Vector((look.x + d * sin(rad), look.y - d * cos(rad), h))
         direction = look - cam.location
         cam.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
+        if FLAT2D:   # shallow focus on what the camera looks at
+            cam.data.dof.focus_distance = max(direction.length, 0.5)
+    if FLAT2D:
+        cam.data.dof.use_dof = True
+        cam.data.dof.aperture_fstop = spec.get("fstop", FSTOP)
     return update
 
 
@@ -1433,12 +1561,46 @@ def setup_render(width: int = RES[0], height: int = RES[1]) -> None:
         scene.cycles.denoiser = "OPENIMAGEDENOISE"
         scene.cycles.denoising_input_passes = "RGB_ALBEDO_NORMAL"
         scene.cycles.denoising_prefilter = "FAST"
+    if FLAT2D:
+        scene.cycles.samples = 8          # the blurred background needs a few more
+        scene.cycles.transparent_max_bounces = 4
+        _freestyle(scene, width)
     scene.render.resolution_x, scene.render.resolution_y = width, height
     scene.render.resolution_percentage = 100
     scene.render.image_settings.file_format = "PNG"
     scene.render.use_persistent_data = True
     scene.view_settings.view_transform = "Standard"
     scene.render.threads_mode = "AUTO"
+
+
+def _freestyle(scene, width: int) -> None:
+    """Thick, clean black outlines around the cartoon characters only."""
+    scene.render.use_freestyle = True
+    scene.render.line_thickness_mode = "ABSOLUTE"
+    scene.render.line_thickness = 1.0
+    layer = scene.view_layers[0]
+    layer.use_freestyle = True
+    fs = layer.freestyle_settings
+    fs.mode = "EDITOR"
+    fs.crease_angle = math.radians(60)
+    for old in list(fs.linesets):
+        fs.linesets.remove(old)
+    ls = fs.linesets.new("outline")
+    ls.select_by_visibility = True
+    ls.visibility = "VISIBLE"
+    ls.select_by_edge_types = True
+    ls.select_silhouette = True
+    ls.select_border = True
+    ls.select_crease = False
+    ls.select_external_contour = True
+    ls.select_by_collection = True
+    ls.collection = _cartoon_collection()
+    style = ls.linestyle
+    style.color = (0.03, 0.03, 0.035)
+    style.thickness = OUTLINE_PX * width / 540
+    style.thickness_position = "CENTER"
+    style.caps = "ROUND"
+    style.chaining = "PLAIN"
 
 
 def render_scene(stage: dict[str, Any], seconds: float, out_dir: str, fps: int = FPS,

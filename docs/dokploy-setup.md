@@ -74,8 +74,10 @@ YouTube en TikTok koppelen: zie [postiz-en-publiceren.md](postiz-en-publiceren.m
    | `CLARITY_ROUNDS` | nee | Hoe vaak de schrijver maximaal herschrijft. Standaard 2 |
    | `ASSET_MODEL` / `ASSET_EFFORT` | nee | Maakt nieuwe props, sets en personages voor de asset library. Standaard `claude-fable-5-2` (Joran, 28-11; ~4x Sonnet per token), `medium` |
    | `ASSET_MAX_NEW` | nee | Hoeveel nieuwe assets één Short mag laten maken. Standaard 3, `0` = alleen kit en bibliotheek |
-   | `ART_STYLE` | nee | `remaster` (standaard: meer polygonen en detail, zichtbaar hoekig, zacht licht, lichtere CRT) of `classic` (oude low-poly look). Wordt alleen gebruikt voor previews en als de A/B-test uit staat. Zie stijl-remaster.md |
-   | `AB_STYLE_MODE` | nee | Startwaarde van de A/B-test van de stijl: `auto` (standaard), `ab`, `remaster` of `classic`. Het dashboard wint |
+   | `ART_STYLE` | nee | `remaster` (standaard: meer polygonen en detail, zichtbaar hoekig, zacht licht, lichtere CRT) of `classic` (oude low-poly look) of `flat2d` (platte 2D-cartoon, zie stijl-flat2d.md). Wordt alleen gebruikt voor previews en als de A/B-test uit staat. Zie stijl-remaster.md |
+   | `AB_STYLE_MODE` | nee | Startwaarde van de A/B-test van de stijl: `auto` (standaard), `ab`, `remaster`, `classic` of `flat2d`. Het dashboard wint |
+   | `AB_STYLES` | nee | Welke stijlen meedoen in de A/B-test, standaard `remaster,classic,flat2d` |
+   | `FLAT2D_OUTLINE`, `FLAT2D_FSTOP` | nee | Lijndikte (3.0) en diafragma (0.8) van de flat2d-stijl |
    | `AB_MIN_POSTS` | nee | Shorts met cijfers per stijl voordat `auto` een winnaar kiest. Standaard 6 |
    | `OVERLAY_MODE` | nee | Startwaarde van de tekst-overlay: `ffmpeg` (standaard, de huidige captions), `remotion` of `ab` (50/50). Het dashboard wint. Zie remotion-overlay.md |
    | `REMOTION_CONCURRENCY` / `REMOTION_TIMEOUT` | nee | Hoeveel Chrome-tabs Remotion tegelijk gebruikt (standaard: de helft van de cores) en hoe lang een render mag duren (standaard 1800 s) |
