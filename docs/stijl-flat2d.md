@@ -100,3 +100,47 @@ Rendertijd v2 (rijker decor, 30-11-2026): ~30 min op 4 cores in de sandbox voor 
 49 s (v1: ~16,5 min). Het bouwen is snel geworden; de extra tijd zit in het renderen van
 de veel grotere decors (~1300 onderdelen per shot). Bestanden: `yellow-house-flat2d-v2.mp4`
 en `v1-vs-v2-rijker-decor.mp4/.jpg` in `/mnt/project-files/assets/flat2d-stijl/`.
+
+## 2D-sprites en geschilderde achtergronden met fal.ai (30-11-2026, derde ronde)
+
+Joran: "use fal.ai", "also use 2d sprites now", "the backgrounds still are flat and simple
+textures". Dus in flat2d zijn de personages nu echte 2D-tekeningen en is het decor een
+geschilderde achtergrond, beide één keer gemaakt met fal.ai en daarna hergebruikt.
+Code: `b2a/sprites.py` (maken, uitknippen, cache) en het sprite-deel van `b2a/world.py`.
+
+| Wat | Hoe | Wanneer gemaakt |
+|---|---|---|
+| Personage | Eén sprite-sheet met 8 poses (stilstaan, praten, gebaar, wijzen, denken, 2 loopstappen, rugaanzicht) op wit; de poses worden uitgeknipt (wit eromheen wordt doorzichtig, wit binnen de lijnen blijft). | Eerste keer dat het personage in flat2d speelt, per versie van het personage |
+| Figuranten (`grey`) | 3 verschillende voorbijgangers, per positie gekozen | Eén keer |
+| Prop | Losse uitgeknipte tekening per type én kleur (geel huis ≠ grijs huis). Grote decorstukken krijgen geschilderde textuur. | Eerste keer per type/kleur |
+| Decor (set) | Geschilderde achtergrond 9:16 (16:9 voor long-form) met veel textuur: dakpannen, houtnerf, plassen, bladeren | Eerste keer per set |
+
+In Blender:
+- Elk personage is een kaartje dat altijd naar de camera draait. De pose volgt de actie
+  (motion.py): arm recht vooruit = wijzen, hand bij het hoofd = denken, arm omhoog/opzij =
+  gebaar, anders stilstaan. Praten wisselt mond dicht/open, lopen wisselt de twee stappen
+  (gespiegeld als iemand naar links loopt), rugaanzicht als iemand wegloopt of zich
+  omdraait. Een zachte schaduw onder de voeten, licht ademen en wiebelen bij praten.
+- De geschilderde achtergrond staat ~12 m achter waar de camera naar kijkt, vult altijd
+  het beeld, wordt groter bij close-ups en schuift een beetje mee met camerabewegingen.
+  Het 3D-decor wordt dan niet gebouwd (lucht, wolken, paden en kleden zitten in het
+  schilderij); props die het verhaal nodig heeft (het gele huis, de verfemmer, de
+  ambulance) staan er als sprite voor.
+- Props die bewegen (vallend papier, groeiende stapel, deur) blijven 3D-cartoon.
+- Zonder `FAL_KEY` of met `FLAT2D_SPRITES=0` blijft flat2d zoals hiervoor (3D-figuren
+  met lijnen op 3D-sets).
+
+Kosten: ~$0,10-0,15 per beeld (`google/nano-banana-2.1`, 2K). The Yellow House heeft één
+keer ~15 beelden nodig (5 personage-sheets, 3 decors, ~7 props), samen ~$2; daarna
+gratis zolang dezelfde personages en plekken terugkomen. Renderen wordt veel sneller,
+want er is geen groot 3D-decor meer (~1,5 s per frame in de sandbox).
+
+Instellingen: `SPRITE_MODEL` (standaard `google/nano-banana-2.1`), `FLAT2D_SPRITES`
+(`0` = uit), `FLAT2D_PLATE_BACK` (afstand achtergrond, 12 m), `FLAT2D_PLATE_FSTOP`
+(waas op de achtergrond, 2.2), `PRICE_SPRITE_IMAGE` (0.15). Bestanden staan in
+`DATA_DIR/assets/sprites/` (character/, prop/, set/, met `sprite.json` per stuk);
+verwijder een map om dat beeld opnieuw te laten maken.
+
+Getest: eerste fal-test van Nia (sheet met 6 poses) en een geschilderde straat zagen er
+goed uit. De sandbox mag zelf geen fal-bestanden downloaden, dus de echte render gebeurt
+op de server; in de sandbox is de werking getest met getekende testfiguren.

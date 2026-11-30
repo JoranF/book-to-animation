@@ -21,6 +21,7 @@ import bmesh  # noqa: I001  (bmesh only imports after bpy)
 from mathutils import Vector
 
 from . import config, motion
+from .sprites import PAINTED, prop_key
 
 FPS = 15                # low frame rate on purpose, like an old console
 REMASTER = config.REMASTER
@@ -1862,6 +1863,279 @@ def _lifted(build, spec: dict[str, Any], lift: float) -> Updater | None:
     return updater
 
 
+
+# --- 2D sprites (flat2d with fal.ai pictures, see sprites.py) ----------------
+# Actors and story props are flat cut-out pictures on planes that always face
+# the camera; the set is a painted background plate behind them. Every picture
+# shows the same flat colours whatever the light (emission), like a cartoon.
+
+CHAR_HEIGHT = 1.65          # a character of scale 1, feet to the top of the head
+PLATE_BACK = float(os.environ.get("FLAT2D_PLATE_BACK", "12"))     # metres behind what the camera looks at
+PLATE_FSTOP = float(os.environ.get("FLAT2D_PLATE_FSTOP", "2.2"))  # a little blur, the painting stays readable
+_billboards: list[Any] = []
+
+
+def _sprite_material(path: str, shade: float = 1.0):
+    key = ("sprite", path, shade)
+    if key in _materials:
+        return _materials[key]
+    img = bpy.data.images.load(path, check_existing=True)
+    img.alpha_mode = "STRAIGHT"
+    mat = bpy.data.materials.new("sprite")
+    mat.use_nodes = True
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    nodes.clear()
+    tex = nodes.new("ShaderNodeTexImage")
+    tex.image = img
+    tex.interpolation = "Linear"
+    tex.extension = "CLIP"
+    emit = nodes.new("ShaderNodeEmission")
+    emit.inputs["Strength"].default_value = shade
+    links.new(tex.outputs["Color"], emit.inputs["Color"])
+    clear = nodes.new("ShaderNodeBsdfTransparent")
+    mix = nodes.new("ShaderNodeMixShader")
+    links.new(tex.outputs["Alpha"], mix.inputs["Fac"])
+    links.new(clear.outputs["BSDF"], mix.inputs[1])
+    links.new(emit.outputs["Emission"], mix.inputs[2])
+    out = nodes.new("ShaderNodeOutputMaterial")
+    links.new(mix.outputs["Shader"], out.inputs["Surface"])
+    try:
+        mat.surface_render_method = "BLENDED"
+    except AttributeError:
+        pass
+    _materials[key] = mat
+    return mat
+
+
+def _card_mesh(standing: bool) -> Any:
+    """A 1x1 picture card. Standing: bottom centre at the origin, facing -Y.
+    Not standing: centred, facing +Z (camera space, for the background)."""
+    mesh = bpy.data.meshes.new("card")
+    if standing:
+        verts = [(-0.5, 0, 0), (0.5, 0, 0), (0.5, 0, 1), (-0.5, 0, 1)]
+    else:
+        verts = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0)]
+    mesh.from_pydata(verts, [], [(0, 1, 2, 3)])
+    uv = mesh.uv_layers.new(name="uv")
+    for loop, (u, v) in zip(uv.data, [(0, 0), (1, 0), (1, 1), (0, 1)]):
+        loop.uv = (u, v)
+    return mesh
+
+
+def _card(standing: bool = True):
+    obj = _shared(("card", standing), lambda: _card_mesh(standing))
+    obj.visible_shadow = False
+    return obj
+
+
+def _blob(parent, width: float) -> Any:
+    """A soft dark oval on the ground under a sprite."""
+    key = ("blob",)
+    if key not in _materials:
+        mat = bpy.data.materials.new("blob")
+        mat.use_nodes = True
+        nodes, links = mat.node_tree.nodes, mat.node_tree.links
+        nodes.clear()
+        tex = nodes.new("ShaderNodeTexGradient")
+        tex.gradient_type = "SPHERICAL"
+        ramp = nodes.new("ShaderNodeValToRGB")
+        ramp.color_ramp.elements[0].position = 0.0
+        ramp.color_ramp.elements[0].color = (0, 0, 0, 0)
+        ramp.color_ramp.elements[1].position = 0.6
+        ramp.color_ramp.elements[1].color = (0, 0, 0, 0.38)
+        coord = nodes.new("ShaderNodeTexCoord")
+        mapping = nodes.new("ShaderNodeMapping")
+        mapping.inputs["Location"].default_value = (0, 0, 0)
+        links.new(coord.outputs["Object"], mapping.inputs["Vector"])
+        mapping.inputs["Scale"].default_value = (2, 2, 2)
+        links.new(mapping.outputs["Vector"], tex.inputs["Vector"])
+        links.new(tex.outputs["Fac"], ramp.inputs["Fac"])
+        emit = nodes.new("ShaderNodeEmission")
+        emit.inputs["Color"].default_value = (0, 0, 0, 1)
+        clear = nodes.new("ShaderNodeBsdfTransparent")
+        mix = nodes.new("ShaderNodeMixShader")
+        links.new(ramp.outputs["Alpha"], mix.inputs["Fac"])
+        links.new(clear.outputs["BSDF"], mix.inputs[1])
+        links.new(emit.outputs["Emission"], mix.inputs[2])
+        out = nodes.new("ShaderNodeOutputMaterial")
+        links.new(mix.outputs["Shader"], out.inputs["Surface"])
+        _materials[key] = mat
+    obj = _card(False)
+    _paint(obj, _materials[key])
+    obj.parent = parent
+    obj.location = (0, 0, 0.012)
+    obj.scale = (width, width * 0.38, 1)
+    return obj
+
+
+def _billboard(obj) -> None:
+    _billboards.append(obj)
+
+
+def _aim_billboards(cam) -> None:
+    """Every sprite turns around its upright axis to face the camera."""
+    for obj in _billboards:
+        con = obj.constraints.new("LOCKED_TRACK")
+        con.target = cam
+        con.track_axis = "TRACK_NEGATIVE_Y"
+        con.lock_axis = "LOCK_Z"
+    _billboards.clear()
+
+
+def _sign(v: float, dead: float = 0.0) -> int:
+    return 0 if abs(v) <= dead else (1 if v > 0 else -1)
+
+
+class SpriteActor:
+    """A character as 2D cut-out poses. Same stage data as Character."""
+
+    def __init__(self, entry: dict[str, Any], height: float, pos=(0.0, 0.0), face: float = 0.0):
+        self.entry, self.height = entry, height
+        self.pos = Vector((pos[0], pos[1], pos[2] if len(pos) > 2 else 0.0))
+        self.face = face
+        self.root = joint("sprite_root", self.pos)
+        self.card = _card(True)
+        self.card.parent = self.root
+        _billboard(self.card)
+        self.mats = {pose: _sprite_material(os.path.join(entry["dir"], info["file"]))
+                     for pose, info in entry["poses"].items()}
+        idle = entry["poses"]["idle"]
+        self.blob = _blob(self.root, height * idle["w"] / idle["h"] * 0.9)
+        self.dirs = entry.get("dirs") or {}
+        self.show("back" if abs(face) > 120 else "idle")
+
+    def show(self, pose: str, mirror: bool = False, lift: float = 0.0, squash: float = 1.0) -> None:
+        info = self.entry["poses"].get(pose) or self.entry["poses"]["idle"]
+        h = self.height * info.get("rel", 1.0)
+        w = h * info["w"] / info["h"]
+        _paint(self.card, self.mats.get(pose, self.mats["idle"]))
+        self.card.scale = (-w if mirror else w, 1, h * squash)
+        self.card.location = (0, 0, lift)
+
+    def facing(self) -> int:
+        """-1 when turned to the left of the screen, 1 to the right, 0 to us."""
+        return _sign(self.face, 12)
+
+    def front(self, pose: str) -> None:
+        """A front pose, mirrored so arms point the way the actor faces."""
+        want = self.facing()
+        have = self.dirs.get(pose, 0)
+        self.show(pose, mirror=bool(want and have and want != have))
+
+
+def _sprite_pose(q: dict[str, float]) -> tuple[str, int]:
+    """The sheet pose closest to a motion.py pose, and which arm does it
+    (-1 the actor's right arm = screen left when facing us, 1 the left arm)."""
+    best, arm_side = "idle", 0
+    for pre, side in (("r_", -1), ("l_", 1)):
+        fwd, out, elbow = q[pre + "fwd"], q[pre + "out"], max(q[pre + "elbow"], 0.0)
+        if fwd > 60 and elbow < 40:
+            return "point", side
+        if elbow > 120 and fwd > 25:
+            best, arm_side = "think", side
+        elif best == "idle" and (fwd > 22 or out > 30):
+            best, arm_side = "gesture", side
+    return best, arm_side
+
+
+def animate_sprite(actor: SpriteActor, spec: dict[str, Any], name: str, T: float, seed: int, mood: str,
+                   beats: list[float]) -> Updater:
+    talking = bool(spec.get("talking"))
+    offset = spec.get("offset", 0.0)
+    to = spec.get("to")
+
+    if name in LOCOMOTION:
+        speed = spec.get("speed", 1.0) * (0.55 if name == "trudge" else 1.0)
+        dx = (to[0] - actor.pos.x) if to else 0.0
+        dy = (to[1] - actor.pos.y) if to else 0.0
+        away = dy > 0 and abs(dy) > 1.5 * abs(dx)
+        toward = dy < 0 and abs(dy) > 1.5 * abs(dx)
+        side = _sign(dx, 0.05) or (actor.facing() or 1)
+
+        def update(t, T):
+            phase = (t + offset) * 6.0 * speed
+            bob = 0.035 * actor.height * abs(sin(phase))
+            if away:
+                actor.show("back", lift=bob)
+            elif toward:
+                actor.show("talk" if talking and abs(sin(t * 10.5)) > 0.5 else "idle", lift=bob)
+            else:
+                pose = "walk1" if sin(phase) > 0 else "walk2"
+                actor.show(pose, mirror=side != actor.entry.get("walk_dir", 1), lift=bob)
+            if to:
+                k = t / max(T, 0.01)
+                actor.root.location = actor.pos.lerp(Vector((to[0], to[1], actor.pos.z)), k)
+        return update
+
+    params = dict(spec)
+    if talking:
+        params["beats"] = beats
+
+    def update(t, T, cache={}):
+        if "track" not in cache:
+            cache["track"] = motion.track(spec.get("actions") or name, T, params, seed, mood)
+        tt = t + offset
+        breath = 1 + 0.008 * sin(tt * 2.6)
+        if abs(actor.face) > 120:
+            actor.show("back", squash=breath)
+            return
+        pose, arm_side = _sprite_pose(cache["track"].sample(tt))
+        if pose == "idle" and talking:
+            syllable = abs(sin(t * 10.5)) * (0.55 + 0.45 * abs(sin(t * 2.7)))
+            pose = "talk" if syllable > 0.42 else "idle"
+        want = actor.facing() or (arm_side if pose in ("point", "gesture") else 0)
+        have = actor.dirs.get(pose, 0)
+        actor.show(pose, mirror=bool(want and have and want != have), squash=breath,
+                   lift=0.01 * actor.height * abs(sin(tt * 5.2)) if talking else 0.0)
+    return update
+
+
+def sprite_prop(entry: dict[str, Any], spec: dict[str, Any]) -> None:
+    x, y = spec.get("pos", (0, 0))[:2]
+    root = joint("sprite_prop", (x, y, 0))
+    card = _card(True)
+    card.parent = root
+    _billboard(card)
+    _paint(card, _sprite_material(os.path.join(entry["dir"], entry["file"])))
+    h = float(spec.get("height") or entry.get("height") or 1.0) * float(spec.get("scale", 1.0))
+    w = h * entry["w"] / entry["h"]
+    card.scale = (w, 1, h)
+    _blob(root, w * 0.9)
+
+
+def make_plate(entry: dict[str, Any], res) -> Updater:
+    """The painted background, kept behind the actors and filling the frame.
+    Close shots see more of it up close (it grows as the camera gets nearer),
+    and it slides a little against camera moves, so it feels like a place."""
+    plate = _card(False)
+    _paint(plate, _sprite_material(os.path.join(entry["dir"], entry["file"])))
+    img = bpy.data.images.load(os.path.join(entry["dir"], entry["file"]), check_existing=True)
+    aspect = img.size[0] / max(img.size[1], 1)
+    start: dict[str, Any] = {}
+
+    def update(t, T):
+        cam = bpy.context.scene.camera
+        if cam is None:
+            return
+        bpy.context.view_layer.update()
+        focus = cam.data.dof.focus_distance if cam.data.dof.use_dof else 6.0
+        dist = focus + PLATE_BACK
+        frame_h = dist * cam.data.sensor_height / cam.data.lens
+        frame_w = frame_h * res[0] / res[1]
+        zoom = min(max((6.0 / max(focus, 0.5)) ** 0.5, 1.0), 1.8)
+        h = max(frame_h, frame_w / aspect) * 1.12 * zoom
+        w = h * aspect
+        loc = cam.matrix_world.translation
+        start.setdefault("x", loc.x)
+        spare_x, spare_y = (w - frame_w) / 2, (h - frame_h) / 2
+        slide = max(min(-(loc.x - start["x"]) * 0.35, spare_x), -spare_x)
+        up = spare_y * 0.55                      # show the lower part (the street, not the sky)
+        from mathutils import Matrix
+        plate.matrix_world = (cam.matrix_world @ Matrix.Translation((slide, up, -dist))
+                              @ Matrix.Diagonal((w, h, 1, 1)))
+    return update
+
+
 # --- scene ----------------------------------------------------------------
 
 def build_scene(stage: dict[str, Any]) -> list[Updater]:
@@ -1880,7 +2154,12 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
     base_seed = int(stage.get("seed", 0)) ^ zlib.crc32(json.dumps(stage, sort_keys=True).encode())
     use_library_props(library)
     set_name = stage.get("set", "field")
-    if recipe("set", set_name):
+    _billboards.clear()
+    art = (stage.get("sprites") or {}) if FLAT2D else {}
+    plate = art.get("plate")
+    if plate:      # the painted background stands in for the whole 3D set
+        sky("#cfd8e3")
+    elif recipe("set", set_name):
         updaters.extend(library_set(recipe("set", set_name)))
     else:
         SETS[set_name](stage)
@@ -1888,6 +2167,11 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
     _keep_on_set(actors, set_name, recipe("set", set_name))
     spots = _actor_spots(actors)
     for spec in stage.get("props", []):
+        if plate and spec["type"] in PAINTED:
+            continue      # already in the painting (sky things) or flat on a floor there is none of
+        if prop_key(spec) in art.get("props", {}):
+            sprite_prop(art["props"][prop_key(spec)], spec)
+            continue
         build = PROPS[spec["type"]]        # library props are in PROPS too (use_library_props)
         own = build is not KIT_PROPS.get(spec["type"])
         spec, lift = _flat_pos(dict(spec), own)
@@ -1898,6 +2182,19 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
             updaters.append(updater)
     for index, spec in enumerate(actors):
         own = recipe("character", spec["who"]) if spec["who"] not in ("youth", "philosopher") else None
+        sprite = (art.get("characters") or {}).get(spec["who"])
+        if sprite:
+            pos = spec.get("pos", (0, 0))
+            if "variants" in sprite:       # crowd extras: a few different people
+                variants = sprite["variants"]
+                sprite = variants[zlib.crc32(json.dumps([round(v, 2) for v in pos]).encode()) % len(variants)]
+                scale = grey_look(pos)["scale"]
+            else:
+                scale = (character_look(own) if own else LOOKS.get(spec["who"], {})).get("scale", 1.0)
+            actor = SpriteActor(sprite, CHAR_HEIGHT * scale, pos, spec.get("face", 0.0))
+            updaters.append(animate_sprite(actor, spec, spec.get("action", "idle"), 0, base_seed + 7919 * index,
+                                           spec.get("mood") or "plain", stage.get("beats", [])))
+            continue
         char = Character(spec["who"], spec.get("pos", (0, 0)), spec.get("face", 0.0),
                          spec.get("mood"), spec.get("carry"), character_look(own) if own else None)
         name = spec.get("action", "idle")
@@ -1925,6 +2222,10 @@ def build_scene(stage: dict[str, Any]) -> list[Updater]:
         updaters.append(animate)
     res = stage.get("res") or RES
     updaters.append(make_camera(stage.get("camera", {}), res[0] > res[1]))
+    _aim_billboards(bpy.context.scene.camera)
+    if plate:
+        bpy.context.scene.camera.data.dof.aperture_fstop = stage.get("camera", {}).get("fstop", PLATE_FSTOP)
+        updaters.append(make_plate(plate, res))
     return updaters
 
 

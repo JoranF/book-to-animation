@@ -312,3 +312,14 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   props en grijze figuranten zijn per exemplaar anders; drukgebruikte sets krijgen een
   hint om een andere plek te kiezen. Gedeelde meshes maken het bouwen van een scène ~20x
   sneller. Details in [stijl-flat2d.md](stijl-flat2d.md).
+
+## 30-11-2026: flat2d met 2D-sprites en geschilderde achtergronden (fal.ai)
+
+- Joran: "use fal.ai", "also use 2d sprites now", achtergronden nog te vlak. fal.ai is
+  daarmee weer in gebruik (alleen met `FAL_KEY`).
+- Nieuw `b2a/sprites.py`: per personage één sheet met 8 poses, per prop (type + kleur)
+  één tekening, per set één geschilderde achtergrond; uitgeknipt en hergebruikt.
+  world.py tekent personages als 2D-kaartjes die naar de camera kijken, met de pose die
+  bij de actie past, en zet het schilderij achter de acteurs in plaats van het 3D-decor.
+- Pillow toegevoegd aan requirements. 5 nieuwe tests (`tests/test_sprites.py`).
+- Details: [stijl-flat2d.md](stijl-flat2d.md#2d-sprites-en-geschilderde-achtergronden-met-falai-30-11-2026-derde-ronde).

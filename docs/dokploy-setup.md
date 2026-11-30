@@ -81,6 +81,8 @@ YouTube en TikTok koppelen: zie [postiz-en-publiceren.md](postiz-en-publiceren.m
    | `OPENAI_API_KEY` of `GEMINI_API_KEY` | nee | Sleutel voor die conceptbeelden; zonder sleutel geen concepten |
    | `CONCEPT_KINDS`, `SET_REUSE_LIMIT` | nee | Voor welke soorten assets een concept (standaard `set`); na hoeveel Shorts een set "kies een andere plek" krijgt (3) |
    | `FLAT2D_OUTLINE`, `FLAT2D_FSTOP` | nee | Lijndikte (3.0) en diafragma (0.8) van de flat2d-stijl |
+   | `FAL_KEY` | voor flat2d-sprites | fal.ai-sleutel: maakt in flat2d de 2D-sprites en geschilderde achtergronden (één keer per personage/prop/set, ~$0,10-0,15 per beeld). Zonder sleutel blijft flat2d 3D. |
+   | `SPRITE_MODEL`, `FLAT2D_SPRITES`, `FLAT2D_PLATE_BACK`, `FLAT2D_PLATE_FSTOP` | nee | Beeldmodel (`google/nano-banana-2.1`), sprites aan/uit (`0` = uit), afstand (12) en waas (2.2) van de achtergrond, zie stijl-flat2d.md |
    | `AB_MIN_POSTS` | nee | Shorts met cijfers per stijl voordat `auto` een winnaar kiest. Standaard 6 |
    | `OVERLAY_MODE` | nee | Startwaarde van de tekst-overlay: `ffmpeg` (standaard, de huidige captions), `remotion` of `ab` (50/50). Het dashboard wint. Zie remotion-overlay.md |
    | `REMOTION_CONCURRENCY` / `REMOTION_TIMEOUT` | nee | Hoeveel Chrome-tabs Remotion tegelijk gebruikt (standaard: de helft van de cores) en hoe lang een render mag duren (standaard 1800 s) |

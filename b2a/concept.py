@@ -7,7 +7,7 @@ Providers (CONCEPT_PROVIDER, default "auto" = the first one with a key):
 - "openai": OPENAI_API_KEY, model CONCEPT_MODEL_OPENAI (default gpt-image-1)
 - "gemini": GEMINI_API_KEY, model CONCEPT_MODEL_GEMINI (default gemini-2.5-flash-image)
 - "off": no concept images (the designer works from the text alone)
-Never fal or Higgsfield. About $0.02-0.05 per image, only when a NEW set is made
+Never Higgsfield (fal.ai makes the flat2d sprites and backgrounds, see sprites.py). About $0.02-0.05 per image, only when a NEW set is made
 (sets are reused afterwards). Images are kept in DATA_DIR/assets/concepts/.
 """
 from __future__ import annotations
