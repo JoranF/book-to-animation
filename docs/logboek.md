@@ -255,3 +255,8 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   `remotion` of `ab` (50/50). `meta.json` krijgt `overlay`, `learn.py` groepeert erop.
 - Dockerfile: Node 22, Chrome-bibliotheken, `npm ci` + `npx remotion browser ensure`.
   Zie [remotion-overlay.md](remotion-overlay.md).
+- Eerste deploy van de overlay (30-11, 15:19): het image bouwde goed (Node,
+  Chrome-bibliotheken en Remotion-browser erin), maar de nieuwe container werd
+  na 3 mislukte healthchecks in ~95 s gestopt, terwijl de server nog bezig was
+  (preview-renders + image export). De oude versie bleef draaien. Fix: de
+  healthcheck krijgt `--start-period=180s --retries=5`.
