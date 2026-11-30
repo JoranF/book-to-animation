@@ -224,3 +224,20 @@ verandering een regel toe (datum, wat, waarom, link naar PR/commit).
   de Clipper Studio (stream-clipper, Book Shorts): Story kiezen bij eigen
   onderwerp, `[Story]`-afleveringen, deel 2 wacht op deel 1, "Story · part 1 of 2"
   op de kaart. De book-app zet `part`/`parts` in `meta.json`.
+
+## 30-11-2026: lange video's in delen
+
+- Onderzoek naar lange psychologie/filosofie-kanalen (Pursuit of Wonder, Jung
+  Thoughts, Academy of Ideas) en wat kijkers vasthoudt; zie [long-form.md](long-form.md).
+- Nieuw: `/longs`, outline -> delen -> eindvideo in 16:9, elke stap eerst door
+  een editor-model (Fable 5.2) en dan door Joran goedgekeurd; redo per deel.
+
+## 30-11-2026: gedetailleerde 3D-props via fal.ai
+
+- Joran: decor en wereld veel gedetailleerder, via beeld → 3D met fal.ai →
+  Blender; "gebruik een beter beeldmodel". Getest: nano-banana-pro (gekozen,
+  schoonste silhouet), nano-banana-2.1, gpt-image-2 (faalde bij provider);
+  3D: Tripo P2 (gekozen) tegen Hunyuan 3.6.
+- Nieuw `b2a/meshgen.py`, modellen in de asset-bibliotheek (eenmalig gemaakt,
+  hergebruikt), ingebouwde meubels upgradebaar, sets mogen bibliotheek-props
+  plaatsen. Zie [asset-library.md](asset-library.md). Nodig: `FAL_KEY` in Dokploy.

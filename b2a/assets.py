@@ -30,7 +30,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from . import config, llm
+from . import config, llm, meshgen
 
 KINDS = ("prop", "set", "character")
 SHAPES = ("box", "tube", "ball", "head", "ring", "plane")
@@ -74,6 +74,24 @@ BUILTIN: dict[str, dict[str, dict[str, Any]]] = {
         "bed": {"tags": ["bed", "sleep"]}, "window": {"tags": ["window"]}, "rug": {"tags": ["rug", "carpet"]},
         "chair": {"tags": ["chair", "seat", "armchair"]},
     },
+}
+
+
+# Built-in props that can get a detailed model (see meshgen.py), with the size
+# the code version has (width, depth, height in metres) so the model replaces it
+# exactly. Animated or glowing props (paper tower, door, fireplace, window...)
+# stay code.
+MESHABLE: dict[str, dict[str, Any]] = {
+    "desk": {"size": [1.3, 0.6, 0.66], "description": "an old philosopher's wooden writing desk with a stack of "
+             "leather books, rolled scrolls and an inkwell with a quill"},
+    "bookshelf": {"size": [1.5, 0.35, 2.6], "description": "a tall wooden bookshelf full of colourful old books, "
+                  "a few scrolls and a small plant, seen from the front"},
+    "chair": {"size": [1.08, 0.8, 1.3], "description": "a cosy green armchair with wooden feet"},
+    "bed": {"size": [1.1, 2.0, 0.51], "description": "a single wooden bed with a blue blanket and a white pillow"},
+    "briefcase": {"size": [0.5, 0.16, 0.43], "description": "a brown leather office briefcase with a handle"},
+    "tree": {"size": [1.3, 1.3, 2.65], "description": "a round leafy green tree with a brown trunk"},
+    "house": {"size": [2.2, 2.0, 2.6], "description": "a small cosy town house with a red roof, a door and windows, "
+              "seen from the front"},
 }
 
 
@@ -166,6 +184,8 @@ def catalog() -> list[dict[str, Any]]:
         out.extend(made.values())
         for asset in out:
             asset["has_preview"] = preview_path(asset["kind"], asset["name"]).exists()
+            asset["has_model"] = bool((asset.get("recipe") or {}).get("mesh"))
+            asset["can_get_model"] = asset["kind"] == "prop" and asset["name"] in MESHABLE
         return out
 
 
@@ -303,11 +323,12 @@ def check_recipe(kind: str, recipe: Any) -> dict[str, Any]:
         out["parts"] = _parts(recipe.get("parts") or [{"shape": "box", "color": out["sky"], "size": [0.01, 0.01, 0.01],
                                                        "at": [0, 30, 0]}], 40.0)
         props = recipe.get("props") or []
-        if not isinstance(props, list) or len(props) > 12:
-            raise ValueError("'props' must be a list of at most 12 built-in props")
+        if not isinstance(props, list) or len(props) > 24:
+            raise ValueError("'props' must be a list of at most 24 props")
+        allowed = set(BUILTIN["prop"]) | {a["name"] for a in generated("prop") if a.get("recipe")}
         for spec in props:
-            if not isinstance(spec, dict) or spec.get("type") not in BUILTIN["prop"]:
-                raise ValueError(f"set props must be built-in props: {sorted(BUILTIN['prop'])}")
+            if not isinstance(spec, dict) or spec.get("type") not in allowed:
+                raise ValueError(f"set props must be props that exist: {sorted(allowed)}")
         out["props"] = props
         return out
     if kind == "character":
@@ -381,12 +402,14 @@ leave it "none" for still objects.""",
 {"sky": "#rrggbb", "light": {"angle": [x, y, z] degrees, "color": "#rrggbb", \
 "power": 0.2-4}, "room": {"floor": "#..", "floor2": "#..", "wall": "#.."} \
 for indoor places OR "ground": {"color": "#..", "checker": "#.."} for \
-outdoor places, "parts": [PART...], "props": [{"type": BUILTIN_PROP, "pos": \
-[x, y]...}]}
+outdoor places, "parts": [PART...], "props": [{"type": PROP, "pos": [x, y], \
+"turn": degrees, "scale": 0.5-2 (library props)...}]}
 Actors stand around x -1.5..1.5, y 0..1.5 looking at the camera, which is \
 in front (negative y). Keep that area free. A room is 7 wide with its back \
 wall at y 4.5: put furniture against the walls (y 3..4.3, or x beyond +-2). \
 Outdoors, put scenery from y 4 to y 30. Parts use world coordinates. \
+Dress the place richly with props (up to 24): they are detailed models, \
+your parts are for walls, floors and big simple shapes. \
 Built-in props you may place: %s.""" % ", ".join(sorted(BUILTIN["prop"])),
     "character": """RECIPE for a CHARACTER (a body built like the other \
 characters, so they all move the same): {"scale": 0.6-1.2 (1.0 is 1.6 m \
@@ -418,9 +441,79 @@ def design(kind: str, name: str, description: str, note: str = "",
     if note:
         ask += f"\nWhat must change: {note}"
     system = DESIGN_SYSTEM % KIND_RULES[kind]
+    if kind == "set":
+        made = [f'{a["name"]} ({a.get("description", "")})' for a in generated("prop") if a.get("recipe")]
+        if made:
+            system += "\nLibrary props you may also place by name: " + "; ".join(made[:60])
     result, _ = _ask_json(system, [{"role": "user", "content": ask}], check,
                           model=config.ASSET_MODEL, effort=config.ASSET_EFFORT, step="assets", max_tokens=12000)
     return result
+
+
+def prop_height(recipe: dict[str, Any]) -> float:
+    if recipe.get("mesh", {}).get("height"):
+        return float(recipe["mesh"]["height"])
+    return max(p["at"][2] + p["size"][2] / 2 for p in recipe["parts"])
+
+
+def add_mesh(kind: str, name: str, version: int, description: str, recipe: dict[str, Any]) -> dict[str, Any]:
+    """Give a prop a detailed model (fal.ai), sized like its parts. The parts stay
+    as the fallback. Best effort: without FAL_KEY, for moving props or when fal
+    fails, the recipe comes back unchanged."""
+    if kind != "prop" or not meshgen.enabled() or recipe.get("motion"):
+        return recipe
+    try:
+        mesh = meshgen.make(kind, name, version, description or name.replace("_", " "))
+    except Exception as exc:  # noqa: BLE001 - the parts version still works
+        print(f"[b2a] detailed model of {name} failed, using the simple one: {exc}")
+        return recipe
+    if recipe.get("parts"):
+        mesh["height"] = round(max(p["at"][2] + p["size"][2] / 2 for p in recipe["parts"]), 3)
+    return {**recipe, "mesh": mesh}
+
+
+def upgrade(name: str, note: str = "") -> dict[str, Any]:
+    """Replace a built-in prop by a detailed model, made once and used from then on
+    everywhere it appears (also inside the built-in sets). Reset brings the
+    code version back."""
+    if name not in MESHABLE:
+        raise ValueError(f"only these built-in props can get a model: {sorted(MESHABLE)}")
+    if not meshgen.enabled():
+        raise ValueError("set FAL_KEY to make detailed models")
+    info = MESHABLE[name]
+    with _lock:
+        current = load("prop", name)
+    version = int((current or {}).get("version") or 0) + 1
+    description = info["description"] + (f", {note}" if note else "")
+    mesh = meshgen.make("prop", name, version, description)
+    mesh.update(height=info["size"][2], size=info["size"])
+    with _lock:
+        asset = load("prop", name) or {**_builtin_record("prop", name), "used": 0, "used_in": [], "history": [],
+                                        "created": _now()}
+        if asset.get("recipe"):
+            asset.setdefault("history", []).append({"version": asset.get("version", 1), "recipe": asset["recipe"],
+                                                    "updated": asset.get("updated")})
+            asset["history"] = asset["history"][-5:]
+        asset.update(source="generated", recipe={"builtin": name, "mesh": mesh}, version=version, updated=_now(),
+                     description=info["description"], rebuild=False, rebuild_note="", last_note=note)
+        save(asset)
+    make_preview(asset)
+    return asset
+
+
+def upgrade_all(progress=print) -> list[str]:
+    """Give every built-in prop that has no model yet a detailed one."""
+    done = []
+    for name in MESHABLE:
+        if (load("prop", name) or {}).get("recipe", {}).get("mesh"):
+            continue
+        progress(f"Making a detailed {name}")
+        try:
+            upgrade(name)
+            done.append(name)
+        except Exception as exc:  # noqa: BLE001
+            progress(f"{name} failed: {exc}")
+    return done
 
 
 def create(kind: str, name: str, description: str = "", tags: list[str] | None = None,
@@ -434,9 +527,10 @@ def create(kind: str, name: str, description: str = "", tags: list[str] | None =
     if kind == "character" and name in LOCKED:
         raise ValueError(f"'{name}' is a recurring character and cannot be replaced")
     made = design(kind, name, description)
+    recipe = add_mesh(kind, name, 1, made["description"], made["recipe"])
     asset = {"name": name, "kind": kind, "source": "generated", "description": made["description"],
              "tags": sorted(set(made["tags"]) | {slug(t) for t in tags or [] if slug(t)}), "aliases": [],
-             "recipe": made["recipe"], "version": 1, "created": _now(), "updated": _now(),
+             "recipe": recipe, "version": 1, "created": _now(), "updated": _now(),
              "created_for": short_id, "rebuild": False, "rebuild_note": "", "used": 0, "used_in": [], "history": []}
     with _lock:
         save(asset)
@@ -520,8 +614,13 @@ def rebuild(kind: str, name: str, note: str | None = None) -> dict[str, Any]:
     if asset.get("locked"):
         raise ValueError(f"'{name}' is a recurring character and is locked")
     note = asset.get("rebuild_note", "") if note is None else note
+    if kind == "prop" and name in MESHABLE and meshgen.enabled():
+        return upgrade(name, note)       # a built-in prop is rebuilt as a detailed model
     old = asset if asset.get("recipe") else None
     made = design(kind, name, asset.get("description", ""), note, old)
+    version = int((load(kind, name) or {}).get("version") or 0) + 1
+    description = made["description"] + (f" ({note})" if note else "")
+    made["recipe"] = add_mesh(kind, name, version, description, made["recipe"])
     with _lock:
         current = load(kind, name) or {**asset, "used": 0, "used_in": [], "history": []}
         if current.get("recipe"):
@@ -530,7 +629,7 @@ def rebuild(kind: str, name: str, note: str | None = None) -> dict[str, Any]:
             current["history"] = current["history"][-5:]
         current.update(source="generated", description=made["description"], recipe=made["recipe"],
                        tags=sorted(set(current.get("tags", [])) | set(made["tags"])),
-                       version=int(current.get("version") or 0) + 1, updated=_now(), rebuild=False, rebuild_note="",
+                       version=version, updated=_now(), rebuild=False, rebuild_note="",
                        last_note=note)
         save(current)
     make_preview(current)
@@ -575,6 +674,14 @@ def prepare(stages: list[dict[str, Any]], short_id: str | None = None,
     """Before rendering: rebuild what is marked for rebuild, count the use, and
     return the recipes every scene needs ({name: {kind, recipe, version}})."""
     wanted = list(dict.fromkeys(n for s in stages for n in used_names(s)))
+    for kind, name in list(wanted):      # props that a generated set places
+        if kind == "set":
+            for spec in ((load("set", name) or {}).get("recipe") or {}).get("props", []):
+                if ("prop", spec.get("type", "")) not in wanted:
+                    wanted.append(("prop", spec.get("type", "")))
+    for name in MESHABLE:                # models of built-in props, used inside the built-in sets too
+        if ("prop", name) not in wanted and ((load("prop", name) or {}).get("recipe") or {}).get("mesh"):
+            wanted.append(("prop", name))
     out: dict[str, dict[str, Any]] = {}
     for kind, name in wanted:
         asset = get(kind, name)
@@ -594,19 +701,34 @@ def prepare(stages: list[dict[str, Any]], short_id: str | None = None,
                 if short_id and short_id not in fresh.setdefault("used_in", []):
                     fresh["used_in"] = (fresh["used_in"] + [short_id])[-50:]
                 save(fresh)
-            out[name] = {"kind": kind, "recipe": asset["recipe"], "version": asset.get("version", 1)}
+            out[name] = {"kind": kind, "recipe": with_mesh_path(asset["recipe"]), "version": asset.get("version", 1)}
     return out
+
+
+def with_mesh_path(recipe: dict[str, Any]) -> dict[str, Any]:
+    """Blender needs the model's full path; a missing file means: use the parts."""
+    mesh = recipe.get("mesh") if isinstance(recipe, dict) else None
+    if not mesh:
+        return recipe
+    path = root() / mesh["file"]
+    if not path.exists():
+        return {k: v for k, v in recipe.items() if k != "mesh"}
+    return {**recipe, "mesh": {**mesh, "path": str(path)}}
 
 
 def for_stage(stage: dict[str, Any], recipes: dict[str, dict[str, Any]]) -> dict[str, Any]:
     """The recipes one scene needs, by name (handed to Blender inside the stage)."""
     names = {n for _, n in used_names(stage)}
+    for kind, name in used_names(stage):
+        if kind == "set" and recipes.get(name, {}).get("kind") == "set":
+            names |= {spec.get("type") for spec in recipes[name]["recipe"].get("props", [])}
+    names |= {n for n, r in recipes.items() if n in MESHABLE and r.get("recipe", {}).get("mesh")}
     return {n: r for n, r in recipes.items() if n in names}
 
 
 def library_guide(limit: int = 60) -> str:
     """The generated assets, for the stage writer, so it reuses them."""
-    made = [a for a in generated() if a.get("recipe")]
+    made = [a for a in generated() if a.get("recipe") and not a["recipe"].get("builtin")]
     if not made:
         return "LIBRARY (made earlier, reuse them): none yet."
     made.sort(key=lambda a: -int(a.get("used", 0)))
@@ -626,12 +748,12 @@ def preview_stage(asset: dict[str, Any]) -> dict[str, Any]:
         stage = {"set": "workshop", "props": [], "actors": [{"who": name, "pos": [0, 0.4], "face": 15, "action": "idle"}],
                  "camera": {"move": "static", "target": [0, 0.4, 0.8], "dist": 3.4, "height": 1.3}}
     else:
-        top = max(p["at"][2] + p["size"][2] / 2 for p in asset["recipe"]["parts"])
+        top = prop_height(asset["recipe"])
         stage = {"set": "workshop", "props": [{"type": name, "pos": [0, 0.5]}],
                  "actors": [{"who": "youth", "pos": [-1.2, 0.6], "face": 30, "action": "idle"}],
                  "camera": {"move": "static", "target": [0, 0.5, top * 0.5],
                             "dist": max(1.6, top * 2.6), "height": top * 0.8 + 0.4, "angle": 18}}
-    stage["assets"] = {name: {"kind": kind, "recipe": asset["recipe"], "version": asset.get("version", 1)}}
+    stage["assets"] = {name: {"kind": kind, "recipe": with_mesh_path(asset["recipe"]), "version": asset.get("version", 1)}}
     return stage
 
 

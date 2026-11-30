@@ -18,7 +18,7 @@ from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel, Field
 
 from . import voice as voice_mod
-from . import abtest, assets, config, learn, music, pipeline, plan as plan_mod, script as script_mod, settings, trends
+from . import abtest, assets, config, learn, longform, meshgen, music, pipeline, plan as plan_mod, script as script_mod, settings, trends
 
 @contextlib.asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -86,10 +86,13 @@ class NewShort(BaseModel):
 
 
 def worker() -> None:
-    """One Short at a time, so costs and CPU stay predictable."""
+    """One Short (or one step of a long video) at a time, so costs and CPU stay predictable."""
     while True:
         short_id = todo.get()
         job = jobs[short_id]
+        if job.get("kind") == "long":
+            run_long_step(job)
+            continue
         try:
             job["status"] = "running"
             save_jobs()
@@ -106,6 +109,40 @@ def worker() -> None:
             traceback.print_exc()
             job.update(status="failed", error=str(exc)[:500])
         save_jobs()
+
+
+def run_long_step(job: dict[str, Any]) -> None:
+    """One unit of a long video (the outline, one part's script, one part's render or the
+    final edit). When there is more to do it goes to the back of the queue, so Shorts
+    started in between are not stuck behind hours of rendering."""
+    try:
+        job.update(status="running", error=None)
+        save_jobs()
+        settings.apply()
+        more = longform.step(job["long"], progress=lambda step, job=job: job.update(step=step))
+        if more:
+            job.update(status="queued", step="queued (next step)")
+            save_jobs()
+            todo.put(job["id"])
+            return
+        job.update(status="done", step="waiting for you or finished")
+    except Exception as exc:  # noqa: BLE001 - shown on the long video's page
+        traceback.print_exc()
+        job.update(status="failed", error=str(exc)[:500])
+    save_jobs()
+
+
+def queue_long(long_id: str) -> None:
+    """Put a long video in the queue unless it is already there."""
+    key = f"long:{long_id}"
+    job = jobs.get(key)
+    if job and job["status"] in ("queued", "running"):
+        return
+    data = longform.load(long_id)
+    jobs[key] = {"id": key, "kind": "long", "long": long_id, "book": data["book"], "topic": data["topic"],
+                 "status": "queued", "step": "queued"}
+    save_jobs()
+    todo.put(key)
 
 
 def short_path(short_id: str, name: str) -> Path:
@@ -160,7 +197,7 @@ def get_trends(book: str = "courage-to-be-disliked") -> dict[str, Any]:
 @app.post("/api/shorts", dependencies=[Depends(auth)])
 def create_short(body: NewShort) -> dict[str, Any]:
     if body.book == "auto":                      # rotate over every book that has episodes left
-        busy = [j["book"] for j in jobs.values() if j["status"] in ("queued", "running")]
+        busy = [j["book"] for j in jobs.values() if j.get("kind") != "long" and j["status"] in ("queued", "running")]
         try:
             body.book = plan_mod.next_book(all_books(), pipeline.list_shorts(), busy)
         except KeyError as exc:
@@ -172,7 +209,7 @@ def create_short(body: NewShort) -> dict[str, Any]:
         raise HTTPException(404, str(exc)) from exc
     data = body.model_dump()
     if body.episode:
-        busy = {j["episode"] for j in jobs.values() if j["status"] in ("queued", "running")}
+        busy = {j.get("episode") for j in jobs.values() if j.get("kind") != "long" and j["status"] in ("queued", "running")}
         try:
             episode = (plan_mod.next_episode(body.book, pipeline.made_episodes(body.book) | busy,
                                              trends.episode_scores(body.book))
@@ -220,7 +257,7 @@ def get_episodes(book: str = "courage-to-be-disliked") -> dict[str, Any]:
 
 @app.get("/api/shorts", dependencies=[Depends(auth)])
 def get_shorts() -> dict[str, Any]:
-    active = [j for j in jobs.values() if j["status"] != "done"]
+    active = [j for j in jobs.values() if j["status"] != "done" and j.get("kind") != "long"]
     return {"jobs": active, "shorts": pipeline.list_shorts()}
 
 
@@ -452,6 +489,27 @@ def unmark_asset(kind: str, name: str) -> dict[str, Any]:
         raise HTTPException(status.HTTP_409_CONFLICT, str(exc)) from exc
 
 
+@app.post("/api/assets/models", dependencies=[Depends(auth)])
+def make_models() -> dict[str, Any]:
+    """Give every built-in prop that can have one a detailed 3D model (fal.ai, made once)."""
+    if not meshgen.enabled():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Set FAL_KEY to make detailed models")
+    _asset_job("models", assets.upgrade_all)
+    return {"status": "working"}
+
+
+@app.post("/api/assets/prop/{name}/model", dependencies=[Depends(auth)])
+def make_model(name: str, body: AssetRebuild) -> dict[str, Any]:
+    """Replace one built-in prop by a detailed 3D model."""
+    kind, name = _asset_key("prop", name)
+    if name not in assets.MESHABLE:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"Only these props can get a model: {sorted(assets.MESHABLE)}")
+    if not meshgen.enabled():
+        raise HTTPException(status.HTTP_409_CONFLICT, "Set FAL_KEY to make detailed models")
+    _asset_job(f"prop/{name}", lambda: assets.upgrade(name, body.note))
+    return {"status": "working"}
+
+
 @app.patch("/api/assets/{kind}/{name}", dependencies=[Depends(auth)])
 def edit_asset(kind: str, name: str, body: AssetEdit) -> dict[str, Any]:
     """Change tags, aliases (other names it is found by) or the description of a generated asset."""
@@ -550,7 +608,7 @@ input,select,textarea,button{font:inherit;padding:8px;border-radius:6px;border:1
 button{background:#ffe500;color:#111;font-weight:700;cursor:pointer}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:16px}
 video{width:100%;border-radius:8px;background:#000}small{color:#aaa}.job{padding:8px;background:#221f33;border-radius:6px;margin:6px 0}</style>
-<h1>book-to-animation</h1>__STUDIO__
+<h1>book-to-animation</h1>__STUDIO__<p><a style="color:#ffe500" href="/longs">Long videos (10 to 20 min, in parts) &rarr;</a></p>
 <form onsubmit="go(event)"><select name=book>__BOOKS__</select>
 <select name=episode id=episode onchange="pick()"></select><div id=angle class=job hidden></div>
 <div id=own hidden><input name=topic placeholder="Your own topic">
@@ -567,7 +625,9 @@ video{width:100%;border-radius:8px;background:#000}small{color:#aaa}.job{padding
 <div id=abrows></div></details>
 <details id=assetbox><summary>Asset library (characters, props, sets)</summary>
 <small>Built-in assets are the fixed kit; generated ones were made by Claude when a script needed them and are reused in every Short.
-Rebuild = made again the next time a Short uses it (or now). The recurring cast of each book (from its book.json) is locked.</small>
+Rebuild = made again the next time a Short uses it (or now). The recurring cast of each book (from its book.json) is locked.
+New props get a detailed 3D model (image + fal.ai) when FAL_KEY is set.</small>
+<button onclick="allModels()">Detailed models for the built-in furniture</button> <small id=modelsmsg></small>
 <select id=assetkind onchange="assetList()"><option value="">All kinds</option><option>character</option><option>prop</option><option>set</option></select>
 <div class=grid id=assets></div></details>
 <div id=jobs></div><h2>Shorts</h2><div class=grid id=shorts></div>
@@ -615,13 +675,18 @@ const kind=document.getElementById('assetkind').value,jobs=window.assetJobs||{};
 document.getElementById('assets').innerHTML=assetData.filter(a=>!kind||a.kind===kind).map(a=>{const key=a.kind+'/'+a.name,j=jobs[key];
 return `<div class=job>${a.has_preview?`<img style="width:100%;image-rendering:pixelated;border-radius:6px" loading=lazy src="/api/assets/${esc(key)}/preview?v=${esc(a.version||0)}">`:''}
 <b>${esc(a.name)}</b> <small>${esc(a.kind)}, ${esc(a.source==='generated'?(a.overrides_builtin?'replaces built-in':'generated')+' v'+a.version+', used '+(a.used||0)+'x':a.source==='builtin_pending'?'built-in, waiting for rebuild':'built-in')}</small><br>
-<small>${esc(a.description)}</small><br><small>${esc((a.tags||[]).join(', '))}</small>
+<small>${esc(a.description)}</small><br><small>${esc((a.tags||[]).join(', '))}</small>${a.has_model?'<br><small>detailed 3D model</small>':''}
 ${j?`<br><small>${esc(j.status)} ${esc(j.error||'')}</small>`:''}
 ${a.locked?'<br><small>locked (recurring character)</small>':a.rebuild?`<br><small>marked for rebuild: ${esc(a.rebuild_note||'no note')}</small><button onclick="unmark('${esc(key)}')">Cancel rebuild</button>`:
-`<input id="note-${esc(key)}" placeholder="What should change? (optional)"><button onclick="rebuild('${esc(key)}',false)">Rebuild next time</button><button onclick="rebuild('${esc(key)}',true)">Rebuild now</button>`}
+`<input id="note-${esc(key)}" placeholder="What should change? (optional)"><button onclick="rebuild('${esc(key)}',false)">Rebuild next time</button><button onclick="rebuild('${esc(key)}',true)">Rebuild now</button>${a.can_get_model&&!a.has_model?`<button onclick="oneModel('${esc(a.name)}')">Make 3D model</button>`:''}`}
 ${a.source==='generated'||a.source==='builtin_pending'?`<button style="background:#555;color:#eee" onclick="resetAsset('${esc(key)}')">${a.overrides_builtin||a.source==='builtin_pending'?'Back to built-in':'Delete'}</button>`:''}</div>`}).join('')}
 async function rebuild(key,now){const note=document.getElementById('note-'+key).value;
 await fetch('/api/assets/'+key+'/rebuild',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({note,now})});assetList()}
+async function oneModel(name){const note=document.getElementById('note-prop/'+name).value;
+const r=await fetch('/api/assets/prop/'+name+'/model',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({note})});
+if(!r.ok)alert((await r.json()).detail);assetList()}
+async function allModels(){const r=await fetch('/api/assets/models',{method:'POST'});
+document.getElementById('modelsmsg').textContent=r.ok?'Working, about a minute per prop':(await r.json()).detail;assetList()}
 async function unmark(key){await fetch('/api/assets/'+key+'/rebuild',{method:'DELETE'});assetList()}
 async function resetAsset(key){if(!confirm('Remove the generated version of '+key+'?'))return;await fetch('/api/assets/'+key,{method:'DELETE'});assetList()}
 document.getElementById('assetbox').ontoggle=e=>{if(e.target.open)assetList()};
@@ -636,3 +701,177 @@ def index() -> str:
     link = (f'<p><a style="color:#ffe500" href="{html.escape(studio)}">Review and post in Studio</a></p>'
             if studio.startswith("https://") else "")
     return PAGE.replace("__BOOKS__", options).replace("__STUDIO__", link)
+
+
+# --- long-form videos (see longform.py): outline -> parts, each checked and approved ---
+
+class NewLong(BaseModel):
+    book: str = Field(max_length=80)
+    topic: str = Field(min_length=3, max_length=300)
+    idea: str = Field(default="", max_length=2000)
+    minutes: int = Field(default=12, ge=6, le=25)
+    auto_approve: bool = False     # skip the owner's checks when the editor passes a step
+
+
+class Decision(BaseModel):
+    action: Literal["approve", "redo", "retry"]
+    feedback: str = Field(default="", max_length=3000)
+
+
+def _long(long_id: str) -> dict[str, Any]:
+    try:
+        return longform.load(long_id)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+def _long_view(data: dict[str, Any]) -> dict[str, Any]:
+    job = jobs.get(f"long:{data['id']}") or {}
+    return {**data, "job": {k: job.get(k) for k in ("status", "step", "error")},
+            "cost_usd": longform.cost(data)}
+
+
+@app.get("/api/longs", dependencies=[Depends(auth)])
+def get_longs() -> dict[str, Any]:
+    out = []
+    for data in longform.list_longs():
+        row = longform.summary(data)
+        job = jobs.get(f"long:{data['id']}") or {}
+        row["job"] = {k: job.get(k) for k in ("status", "step", "error")}
+        out.append(row)
+    return {"longs": out, "ideas": longform.IDEAS}
+
+
+@app.post("/api/longs", dependencies=[Depends(auth)])
+def create_long(body: NewLong) -> dict[str, Any]:
+    try:
+        data = longform.create(Path(body.book).name, body.topic, body.idea, body.minutes, body.auto_approve)
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    queue_long(data["id"])
+    return _long_view(data)
+
+
+@app.get("/api/longs/{long_id}", dependencies=[Depends(auth)])
+def get_long(long_id: str) -> dict[str, Any]:
+    return _long_view(_long(long_id))
+
+
+@app.post("/api/longs/{long_id}/outline", dependencies=[Depends(auth)])
+def long_outline(long_id: str, body: Decision) -> dict[str, Any]:
+    _long(long_id)
+    try:
+        data = (longform.retry(long_id) if body.action == "retry"
+                else longform.decide_outline(long_id, body.action, body.feedback))
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    queue_long(long_id)
+    return _long_view(data)
+
+
+@app.post("/api/longs/{long_id}/parts/{number}", dependencies=[Depends(auth)])
+def long_part(long_id: str, number: int, body: Decision) -> dict[str, Any]:
+    _long(long_id)
+    try:
+        data = longform.decide_part(long_id, number, body.action, body.feedback)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from exc
+    queue_long(long_id)
+    return _long_view(data)
+
+
+@app.post("/api/longs/{long_id}/retry", dependencies=[Depends(auth)])
+def long_retry(long_id: str) -> dict[str, Any]:
+    _long(long_id)
+    data = longform.retry(long_id)
+    queue_long(long_id)
+    return _long_view(data)
+
+
+@app.get("/longfiles/{long_id}/{name:path}", dependencies=[Depends(auth)])
+def long_file(long_id: str, name: str) -> FileResponse:
+    base = (longform.longs_dir() / Path(long_id).name).resolve()
+    path = (base / name).resolve()
+    if base not in path.parents or path.suffix not in (".mp4", ".jpg") or not path.is_file():
+        raise HTTPException(404)
+    return FileResponse(path)
+
+
+LONG_PAGE = """<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1">
+<title>Long videos</title>
+<style>body{font:16px system-ui;margin:0 auto;max-width:1100px;padding:16px;background:#14121f;color:#eee}
+a{color:#ffe500}input,select,textarea,button{font:inherit;padding:8px;border-radius:6px;border:1px solid #555;background:#221f33;color:#eee;width:100%;box-sizing:border-box;margin:4px 0}
+button{background:#ffe500;color:#111;font-weight:700;cursor:pointer;width:auto;padding:8px 14px}button.sec{background:#444;color:#eee}
+.card{padding:12px;background:#221f33;border-radius:8px;margin:10px 0}small,.muted{color:#aaa}video{width:100%;max-width:760px;border-radius:8px;background:#000;display:block}
+.pill{display:inline-block;padding:2px 8px;border-radius:99px;background:#333;font-size:13px;margin-right:4px}.wait{background:#ffe500;color:#111}.err{background:#c0392b}.ok{background:#2e7d4f}
+table{border-collapse:collapse;width:100%;font-size:14px}td{border-top:1px solid #333;padding:4px 6px;vertical-align:top}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.prob{margin:2px 0;font-size:14px}.prob b{color:#ff8a80}
+@media(max-width:600px){body{padding:10px}}</style>
+<p><a href="/">&larr; Shorts</a></p><h1>Long videos</h1>
+<p class=muted>A 10 to 20 minute story in parts. Every step is checked by the editor model first; you approve the outline and each part
+before it goes on. Redo a part with feedback and only that part is made again (the old version stays for comparison).</p>
+<details class=card><summary><b>New long video</b></summary><form onsubmit="create(event)">
+<select name=book id=book onchange="ideas()">__BOOKS__</select>
+<input name=topic id=topic list=idealist placeholder="Topic, e.g. Why you overthink everything" required minlength=3><datalist id=idealist></datalist>
+<textarea name=idea placeholder="Optional angle or story idea"></textarea>
+<div class=row><label>Minutes <input name=minutes type=number value=12 min=6 max=25 style="width:90px"></label>
+<label><input type=checkbox name=auto_approve style="width:auto"> Skip my checks when the editor passes a step</label></div>
+<button>Write the outline</button> <small id=msg></small></form></details>
+<div id=list></div><div id=detail></div>
+<script>
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let IDEAS={},current=location.hash.slice(1),lastList='',lastDetail='';
+function ideas(){const b=document.getElementById('book').value;document.getElementById('idealist').innerHTML=(IDEAS[b]||[]).map(i=>`<option value="${esc(i)}">`).join('')}
+async function api(url,body){const r=await fetch(url,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{});
+const d=await r.json().catch(()=>({}));if(!r.ok){alert(d.detail||'Failed');throw new Error(d.detail)}return d}
+async function create(e){e.preventDefault();const f=Object.fromEntries(new FormData(e.target));f.minutes=Number(f.minutes);f.auto_approve=!!f.auto_approve;
+const d=await api('/api/longs',f);location.hash=d.id;e.target.reset();load()}
+function pill(s){const cls={review:'wait',waiting:'wait',failed:'err',approved:'ok',done:'ok'}[s]||'';return `<span class="pill ${cls}">${esc(s==='review'?'waiting for you':s)}</span>`}
+function review(r){if(!r)return'';return `<div class=card><b>Editor: ${esc(r.score)}/10</b>${r.before?` <small>(was ${esc(r.before)} before the fix)</small>`:''} <small>${esc(r.summary)}</small>
+${r.problems.map(p=>`<div class=prob>${p.severity==='error'?'<b>error</b>':'note'} [${esc(p.type)}] ${p.scene?'scene '+esc(p.scene)+': ':''}${esc(p.issue)}${p.fix?' <span class=muted>Fix: '+esc(p.fix)+'</span>':''}</div>`).join('')}</div>`}
+function lines(sc){return `<details><summary>Script (${sc.scenes.length} scenes)</summary><table>${sc.scenes.map((s,i)=>`<tr><td>${i+1}</td><td><b>${esc(s.speaker)}</b></td><td>${esc(s.voice_text||s.narration)}<br><small>${esc(s.image)}</small></td></tr>`).join('')}</table></details>`}
+function decide(kind,n){const id=kind==='outline'?'fb-outline':'fb-'+n;return `<textarea id="${id}" placeholder="What should change? (needed for Redo)"></textarea>
+<div class=row><button onclick="act('${kind}',${n||0},'approve')">Approve</button><button class=sec onclick="act('${kind}',${n||0},'redo')">Redo with feedback</button></div>`}
+async function act(kind,n,action){const fb=(document.getElementById(kind==='outline'?'fb-outline':'fb-'+n)||{}).value||'';
+const url=kind==='outline'?`/api/longs/${current}/outline`:`/api/longs/${current}/parts/${n}`;await api(url,{action,feedback:fb});lastDetail='';load()}
+async function retry(){await api(`/api/longs/${current}/retry`,{});lastDetail='';load()}
+function renderDetail(d){const o=d.outline,f=`/longfiles/${esc(d.id)}/`;let h=`<div class=card><h2>${esc(o?o.title:d.topic)}</h2>${pill(d.status)}
+<small>${esc(d.book)}, ${esc(d.minutes)} min, cost so far $${esc(Object.values(d.cost_usd).reduce((a,b)=>a+b,0).toFixed(2))}
+${d.job&&d.job.status?' | now: '+esc(d.job.status)+' '+esc(d.job.step||''):''}</small>
+${d.error?`<p class=prob><b>Failed:</b> ${esc(d.error)}</p><button onclick="retry()">Try again</button>`:''}</div>`;
+if(d.final){h+=`<div class=card><h3>Final video</h3><video controls preload=none poster="${f}${esc(d.final.thumbnail)}" src="${f}long.mp4"></video>
+<p><a href="${f}long.mp4" download>Download video</a> | <a href="${f}${esc(d.final.thumbnail)}" download>Thumbnail</a> | ${esc(Math.round(d.final.duration/60))} min</p>
+<b>Title</b><input readonly value="${esc(d.final.title)}"><b>Description with chapters</b><textarea readonly rows=10>${esc(d.final.description)}</textarea></div>`}
+if(o){h+=`<div class=card><h3>Outline ${pill(d.outline_status)}</h3><p><b>Promise:</b> ${esc(o.promise)}<br><b>Idea:</b> ${esc(o.idea)}<br><b>Story:</b> ${esc(o.story)}<br>
+<b>Other titles:</b> ${esc((o.title_options||[]).join(' | '))}<br><b>Thumbnail text:</b> ${esc(o.thumbnail_text)}</p>
+<table>${o.parts.map((p,i)=>`<tr><td>${i+1}</td><td><b>${esc(p.title)}</b> <small>${esc(p.seconds)}s</small><br><small>${esc(p.purpose)}</small><ul>${p.beats.map(b=>`<li>${esc(b)}</li>`).join('')}</ul>${p.teaser?`<small>Teaser: ${esc(p.teaser)}</small>`:''}</td></tr>`).join('')}</table>
+<p><b>Lessons:</b> ${esc((o.lessons||[]).join(' | '))}<br><b>Question:</b> ${esc(o.question)}<br><b>Sources:</b> ${esc((o.sources||[]).join('; '))}</p>
+${review(o.review)}${d.outline_status==='review'?decide('outline'):''}</div>`}
+else h+=`<div class=card>Writing the outline...</div>`;
+for(const p of d.parts){const n=p.index+1;h+=`<div class=card><h3>Part ${n}: ${esc(p.title)} ${pill(p.status)}</h3>
+${p.error?`<p class=prob><b>Failed:</b> ${esc(p.error)}</p>`:''}
+${p.video?`<video controls preload=none poster="${f}part_${String(n).padStart(2,'0')}/thumb.jpg" src="${f}${esc(p.video)}"></video><small>${esc(p.duration)}s</small>`:''}
+${p.script?review(p.script.review)+lines(p.script):''}
+${p.status==='review'?decide('part',n):''}
+${p.history.length?`<details><summary>Earlier versions (${p.history.length})</summary>${p.history.map(v=>`<div class=card><b>Version ${esc(v.version)}</b> <small>your feedback: ${esc(v.feedback)}</small>
+${v.video?`<video controls preload=none src="${f}${esc(v.video)}"></video>`:''}</div>`).join('')}</details>`:''}</div>`}
+return h}
+async function load(){const d=await api('/api/longs');IDEAS=d.ideas;if(!document.getElementById('idealist').innerHTML)ideas();
+const lh=d.longs.map(l=>`<div class=card style="cursor:pointer" onclick="location.hash='${esc(l.id)}'"><b>${esc(l.title)}</b> ${pill(l.status)}
+${l.waiting_for_you?`<span class="pill wait">${l.waiting_for_you} to check</span>`:''}<br><small>${esc(l.book)} | ${l.parts.map(p=>esc(p.n)+':'+esc(p.status)).join(' ')} | $${esc(l.cost_usd)}${l.job&&l.job.status&&l.job.status!=='done'?' | '+esc(l.job.step||''):''}</small></div>`).join('')||'<p class=muted>No long videos yet.</p>';
+if(lh!==lastList){document.getElementById('list').innerHTML=lh;lastList=lh}
+current=location.hash.slice(1);if(!current){document.getElementById('detail').innerHTML='';lastDetail='';return}
+const det=await api('/api/longs/'+encodeURIComponent(current));const html=renderDetail(det);
+if(html!==lastDetail){const keep={};document.querySelectorAll('#detail textarea[id]').forEach(t=>keep[t.id]=t.value);
+document.getElementById('detail').innerHTML=html;lastDetail=html;for(const [k,v] of Object.entries(keep)){const t=document.getElementById(k);if(t)t.value=v}}}
+window.onhashchange=()=>{lastDetail='';load()};load();setInterval(load,6000)</script>"""
+
+
+@app.get("/longs", response_class=HTMLResponse, dependencies=[Depends(auth)])
+def longs_page() -> str:
+    books = [script_mod.load_book(p.parent.name) for p in sorted(config.BOOKS_DIR.glob("*/book.json"))]
+    first = [b for b in books if b.get("public_domain")] + [b for b in books if not b.get("public_domain")]
+    options = "".join(f'<option value="{html.escape(b["slug"])}">{html.escape(b["title"])}</option>' for b in first)
+    return LONG_PAGE.replace("__BOOKS__", options)
